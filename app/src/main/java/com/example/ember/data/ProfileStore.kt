@@ -333,6 +333,7 @@ class ProfileStore(private val context: Context) {
                 put("selectedStageId", s.selectedStageId)
                 put("endlessMode", s.endlessMode)
                 put("simpleMobileControls", s.simpleMobileControls)
+                put("momentumFlow", s.momentumFlow)
                 put("selectedWeaponSkin", s.selectedWeaponSkin)
             })
         }.toString()
@@ -420,6 +421,7 @@ class ProfileStore(private val context: Context) {
                 selectedStageId = sObj.optInt("selectedStageId", 0).coerceIn(0, com.example.ember.model.CampaignStage.entries.lastIndex),
                 endlessMode = sObj.optBoolean("endlessMode", false),
                 simpleMobileControls = sObj.optBoolean("simpleMobileControls", false),
+                momentumFlow = sObj.optBoolean("momentumFlow", true),
                 selectedWeaponSkin = com.example.ember.model.WeaponSkin.byName(
                     sObj.optString("selectedWeaponSkin", com.example.ember.model.WeaponSkin.BLACKENED_IRON.name)
                 ).name

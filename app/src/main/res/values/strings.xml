@@ -81,4 +81,5 @@
     <string name="altar_forge_title">RUNICZNA KUŹNIA EWOLUCJI</string>
     <string name="altar_forge_desc">Przekuwaj Odłamki Popiołu w stałe Runy Katalizatora, faworyzujące synergie i unikalne mechaniki broni.</string>
     <string name="altar_rune_forged">PRZEKUTA</string>
+    <string name="opt_momentum_flow">Momentum Flow (pęd i sterowanie w powietrzu)</string>
 </resources>

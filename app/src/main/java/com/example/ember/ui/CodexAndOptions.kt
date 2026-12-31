@@ -685,6 +685,9 @@ fun OptionsOverlay(
                                 )
                             )
                         }
+                        IconToggleRow(Icons.Outlined.TrackChanges, stringResource(R.string.opt_momentum_flow), settings.momentumFlow, "toggle_momentum_flow") {
+                            onUpdateSettings(settings.copy(momentumFlow = it))
+                        }
                         IconToggleRow(Icons.Outlined.TrackChanges, stringResource(R.string.opt_threat_arc), settings.threatArc, "toggle_threat_arc") {
                             onUpdateSettings(settings.copy(threatArc = it))
                         }

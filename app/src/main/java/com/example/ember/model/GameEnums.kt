@@ -1127,7 +1127,7 @@ data class GameSettings(
     val filmGrainIntensity: Float = 0.50f,
     val chromaticAberrationEnabled: Boolean = true,
     val chromaticIntensity: Float = 1.0f,
-    val motionBlurEnabled: Boolean = true,
+    val motionBlurEnabled: Boolean = false,
     val motionBlurIntensity: Float = 0.50f,
     val acesExposure: Float = 1.0f,
     val acesContrast: Float = 1.0f,
@@ -1143,7 +1143,8 @@ data class GameSettings(
     val selectedStageId: Int = 0,
     val endlessMode: Boolean = false,
     val simpleMobileControls: Boolean = false,
-    val selectedWeaponSkin: String = WeaponSkin.BLACKENED_IRON.name
+    val selectedWeaponSkin: String = WeaponSkin.BLACKENED_IRON.name,
+    val momentumFlow: Boolean = true
 ) {
     fun effectiveWeapon(): WeaponDef =
         if (selectedWeaponId in 0 until WeaponDef.entries.size) {

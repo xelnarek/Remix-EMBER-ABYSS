@@ -72,7 +72,7 @@ class CombatJuiceAndForgeTest {
         assertEquals(afterSkin.ashShards - ForgedRune.BLOOD_LANCE.cost, afterRune.ashShards)
         assertTrue(afterRune.isRuneForged(ForgedRune.BLOOD_LANCE))
 
-        val withSimple = afterRune.copy(settings = afterRune.settings.copy(simpleMobileControls = true))
+        val withSimple = afterRune.copy(settings = afterRune.settings.copy(simpleMobileControls = true, momentumFlow = false))
         store.save(withSimple, keepBackup = false)
 
         val reloaded = store.loadOrDetect()
@@ -80,5 +80,6 @@ class CombatJuiceAndForgeTest {
         assertEquals(WeaponSkin.COAGULATED_BLOOD.name, reloaded.settings.selectedWeaponSkin)
         assertTrue(reloaded.isRuneForged(ForgedRune.BLOOD_LANCE))
         assertTrue(reloaded.settings.simpleMobileControls)
+        assertFalse("Momentum Flow preference survives profile reload", reloaded.settings.momentumFlow)
     }
 }
