@@ -38,3 +38,6 @@ monitor/ultrawide validation remain follow-up tasks.
 
 ### Desktop 0.4 navigation
 Use the mouse or Tab / Up / Down / Enter; Escape returns. The home menu offers campaign selection, survival, class dossier, permanent upgrade forge, settings and confirmed exit. Locked missions remain inaccessible until the profile earns them. Settings include quality, fullscreen/resolution, mouse sensitivity and momentum; session-only display/momentum switches are not persisted.
+
+### Desktop 0.5 arsenal
+Menu > Bohater / Build > Arsenał / Runy. Select your weapon, inspect base statistics and alternate cooldown, and forge an available rune using Odłamki only when you can afford it. Synergie is an actual catalog of conditional in-run perk combinations. The new Kompas Eteru and Klepsydra Szronu share Android weapon IDs and run rules.

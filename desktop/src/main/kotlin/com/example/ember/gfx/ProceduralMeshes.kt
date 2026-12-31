@@ -109,6 +109,8 @@ class MeshLibrary {
     lateinit var weaponStormGlaive: MeshBuffer
     lateinit var weaponAshCenser: MeshBuffer
     lateinit var weaponEclipseScythe: MeshBuffer
+    lateinit var weaponAetherCompass: MeshBuffer
+    lateinit var weaponFrostHourglass: MeshBuffer
     lateinit var weaponTriggerHammer: MeshBuffer
     lateinit var weaponBoltCarrier: MeshBuffer
     lateinit var weaponChamberCore: MeshBuffer
@@ -125,7 +127,7 @@ class MeshLibrary {
     lateinit var pedestal: MeshBuffer
 
     val isReady: Boolean
-        get() = initCursor >= 56
+        get() = initCursor >= 58
 
     fun initNextBatch(count: Int) {
         repeat(count) {
@@ -186,6 +188,8 @@ class MeshLibrary {
                 53 -> weaponChamberCore = build { ProceduralMeshes.fppWeaponChamberCore() }
                 54 -> weaponGauntlet = build { ProceduralMeshes.fppWeaponGauntlet() }
                 55 -> weaponTriggerFinger = build { ProceduralMeshes.fppWeaponTriggerFinger() }
+                56 -> weaponAetherCompass = build { ProceduralMeshes.fppWeaponAetherCompass() }
+                57 -> weaponFrostHourglass = build { ProceduralMeshes.fppWeaponFrostHourglass() }
                 else -> return
             }
             initCursor++
@@ -1432,6 +1436,45 @@ object ProceduralMeshes {
         mb.addTaperedSpike(0f, -0.01f, 0.44f, 0f, -0.045f, 0.62f, 0.072f, 0.012f, 6)
         // Heavy wrapped pistol grip
         mb.addTaperedSpike(0f, -0.045f, 0.14f, 0f, -0.21f, 0.23f, 0.068f, 0.056f, 6)
+        return mb.build()
+    }
+
+    // Arcane tools: compass rose in a circular cage, and faceted double-bulb hourglass.
+    fun fppWeaponAetherCompass(): MeshBuffer {
+        val mb = MeshBuilder()
+        mb.addBox(0f, 0f, 0.12f, 0.16f, 0.16f, 0.42f)
+        mb.addTaperedSpike(0f, -0.035f, 0.18f, 0f, -0.23f, 0.23f, 0.065f, 0.05f, 8)
+        for (i in 0 until 12) {
+            val a = i * (PI.toFloat() / 6f)
+            val b = a + PI.toFloat() / 6f
+            val radius = 0.25f
+            val x = cos(a) * radius; val y = sin(a) * radius
+            mb.addTaperedSpike(x, y, -0.53f, cos(b) * radius, sin(b) * radius, -0.53f, 0.025f, 0.025f, 6)
+            if (i % 3 == 0) {
+                mb.addTaperedSpike(x, y, -0.53f, x * 1.24f, y * 1.24f, -0.63f, 0.032f, 0.004f, 5)
+            }
+        }
+        for (i in 0 until 4) {
+            val a = i * PI.toFloat() / 2f
+            mb.addTaperedSpike(cos(a) * 0.08f, sin(a) * 0.08f, -0.12f,
+                cos(a) * 0.22f, sin(a) * 0.22f, -0.52f, 0.034f, 0.026f, 6)
+        }
+        mb.addTaperedSpike(0f, 0f, -0.22f, 0f, 0f, -0.82f, 0.08f, 0.008f, 6)
+        return mb.build()
+    }
+
+    fun fppWeaponFrostHourglass(): MeshBuffer {
+        val mb = MeshBuilder()
+        mb.addBox(0f, 0f, 0.12f, 0.18f, 0.19f, 0.42f)
+        mb.addTaperedSpike(0f, -0.035f, 0.18f, 0f, -0.23f, 0.23f, 0.065f, 0.05f, 8)
+        mb.addLathe(floatArrayOf(0.19f, 0.17f, 0.065f, 0.17f, 0.19f), floatArrayOf(-0.2f, -0.30f, -0.48f, -0.66f, -0.76f), 8)
+        for (i in 0 until 4) {
+            val a = i * PI.toFloat() / 2f + PI.toFloat()/4f
+            val x = cos(a) * 0.20f; val y = sin(a) * 0.20f
+            mb.addTaperedSpike(x, y, -0.18f, x, y, -0.77f, 0.028f, 0.028f, 6)
+            mb.addTaperedSpike(x, y, -0.77f, x * 0.48f, y * 0.48f, -0.95f, 0.033f, 0.009f, 5)
+        }
+        mb.addTaperedSpike(0f, 0f, -0.74f, 0f, 0f, -0.94f, 0.085f, 0.012f, 6)
         return mb.build()
     }
 

@@ -25,7 +25,16 @@ public class DesktopRulesTest {
   check(DesktopRules.buttonAt(1920,1080,300,330,9)==60,"campaign first stage");
   check(DesktopRules.buttonAt(1920,1080,1500,650,9)==68,"campaign ninth stage");
   check(DesktopRules.buttonAt(1920,1080,600,820,10)==29,"quit cancel");
-  System.out.println("24 desktop rules PASS");
+  check(DesktopRules.buttonAt(1920,1080,330,330,11)==80,"first arsenal weapon");
+  check(DesktopRules.buttonAt(1920,1080,738,810,11)==91,"last arsenal weapon");
+  check(DesktopRules.buttonAt(1920,1080,1320,820,11)==92,"forge rune command");
+  check(DesktopRules.buttonAt(1920,1080,1560,900,11)==29,"arsenal back");
+  check(DesktopRules.buttonAt(2560,1080,650,330,11)==80,"wide arsenal weapon");
+  check(DesktopRules.buttonAt(1920,1080,1100,330,11)==0,"arsenal details no accidental click");
+  check(DesktopRules.buttonAt(1920,1080,1200,900,11)==93,"synergy codex access");
+  check(DesktopRules.buttonAt(1920,1080,1200,900,12)==95,"next synergy page");
+  check(DesktopRules.buttonAt(1920,1080,1560,900,12)==29,"synergy back");
+  System.out.println("33 desktop rules PASS");
  }
  static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
 }
