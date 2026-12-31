@@ -46,7 +46,7 @@ void main(){color=texture(overlay,uv);}""")
         check(glGetShaderi(s,GL_COMPILE_STATUS)!=0){glGetShaderInfoLog(s)}
         return s
     }
-    fun draw(s:HudSnapshot, settings:GameSettings, profile:UserProfile, fw:Int,fh:Int, hover:Int, speed:Float, momentum:Boolean, force:Boolean=false){
+    fun draw(s:HudSnapshot, settings:GameSettings, profile:UserProfile, fw:Int,fh:Int, hover:Int, speed:Float, momentum:Boolean, sheet:Int, workshopMessage:String, force:Boolean=false){
         val now=System.nanoTime()
         if(force||now-updated>100_000_000L){
             updated=now
@@ -62,24 +62,31 @@ void main(){color=texture(overlay,uv);}""")
                 fun center(text:String,y:Int,size:Int=20,col:Color=pale){g.font=Font("Segoe UI",Font.BOLD,size);line(text,(w-g.fontMetrics.stringWidth(text))/2,y,size,col,true)}
                 when(s.mode){
                     GameMode.MENU,GameMode.OPTIONS,GameMode.CODEX,GameMode.PAUSED,GameMode.CHOICE,GameMode.DEAD -> {
-                        val layout=when(s.mode){GameMode.CHOICE->3;GameMode.DEAD->4;GameMode.PAUSED->if(s.stageCleared)5 else 2;else->1}
-                        plate(72,40,816,464);center(when(layout){1->"EMBER ABYSS";2->"PAUZA";3->"WYBIERZ DAR OTCHŁANI";4->"OTCHŁAŃ CIĘ POCHŁONĘŁA";else->"ETAP UKOŃCZONY"},if(layout==1)98 else 120,if(layout==1)44 else 34,gold)
-                        if(layout==1){center("REMIX / WINDOWS / EKSPERYMENT 0.2",127,14,ice);center("Rekord "+String.format("%.1f s",profile.bestTimeSec)+"  •  Odłamki "+profile.ashShards,151,14,pale)}
+                        val layout=if(sheet>0)sheet else when(s.mode){GameMode.CHOICE->3;GameMode.DEAD->4;GameMode.PAUSED->if(s.stageCleared)5 else 2;else->1}
+                        plate(72,40,816,464);center(when(layout){1->"EMBER ABYSS";2->"PAUZA";3->"WYBIERZ DAR OTCHŁANI";4->"OTCHŁAŃ CIĘ POCHŁONĘŁA";5->"ETAP UKOŃCZONY";6->"OPCJE  /  WINDOWS";7->"KARTA BOHATERA";8->"KUŹNIA POPIOŁU";else->""},if(layout==1)98 else if(layout==8)102 else 120,if(layout==1)44 else 34,gold)
+                        if(layout==1){center("REMIX / WINDOWS / EKSPERYMENT 0.3",127,14,ice);center("Rekord "+String.format("%.1f s",profile.bestTimeSec)+"  •  Odłamki "+profile.ashShards,151,14,pale)}
                         if(layout==4)center("Czas "+String.format("%.1f s",s.timeSec)+"  •  Pokonani "+s.kills,242,22,ice)
                         if(layout==5)center("Gwiazdki: "+s.stageStarsEarned+" / 3  •  +"+s.stageRewardShards+" odłamków",250,19,ice)
                         if(layout==2)center("WASD / mysz / LPM  •  F11 ekran  •  F7 czułość",195,17,ice)
-                        val menuLabels=mapOf(1 to "ROZPOCZNIJ / ENTER",2 to ("AKT: "+settings.effectiveStage().title.take(25)),3 to ("KLASA: "+settings.selectedClass.displayName),4 to ("BROŃ: "+settings.effectiveWeapon().title),5 to ("GRAFIKA: "+settings.quality.label),6 to ("TRYB: "+if(settings.endlessMode)"PRZETRWANIE" else "KAMPANIA"),7 to ("EKRAN: "+fw+" × "+fh),8 to ("MYSZ: "+String.format("%.2f",settings.sensitivity)),9 to ("PĘD: "+if(momentum)"WŁĄCZONY" else "KLASYCZNY"))
+                        val menuLabels=mapOf(1 to "ROZPOCZNIJ / ENTER",2 to ("AKT: "+settings.effectiveStage().title.take(25)),3 to ("KLASA: "+settings.selectedClass.displayName),4 to ("BROŃ: "+settings.effectiveWeapon().title),5 to ("GRAFIKA: "+settings.quality.label),6 to ("TRYB: "+if(settings.endlessMode)"PRZETRWANIE" else "KAMPANIA"),7 to ("EKRAN: "+fw+" × "+fh),8 to ("MYSZ: "+String.format("%.2f",settings.sensitivity)),9 to ("PĘD: "+if(momentum)"WŁĄCZONY" else "KLASYCZNY"),15 to "OPCJE / F5",16 to "BOHATER / F8")
+                        fun onOff(value:Boolean)=if(value)"WŁ." else "WYŁ."
+                        val optionLabels=mapOf(20 to "ASYSTA CELOWANIA: "+onOff(settings.aimAssist),21 to "AUTO-ATAK: "+onOff(settings.autoFire),22 to "ROZMYCIE RUCHU: "+onOff(settings.motionBlurEnabled),23 to "GŁĘBIA OSTROŚCI: "+onOff(settings.dofEnabled),24 to "HDR RENDERERA: "+onOff(settings.hdrEnabled),25 to "AUTO ROZDZIELCZOŚĆ: "+onOff(settings.autoResolution),26 to "FOV: "+settings.baseFovDeg.toInt()+"°",27 to "MNIEJ WSTRZĄSÓW: "+onOff(settings.reducedShake),29 to "WRÓĆ",30 to "KUŹNIA / ULEPSZENIA")
+                        fun fit(text:String,bw:Int,size:Int):Int{var sz=size;while(sz>10){g.font=Font("Segoe UI",Font.BOLD,sz);if(g.fontMetrics.stringWidth(text)<=bw-16)break;sz--};return sz}
+                        fun wrapped(text:String,x:Int,y:Int,maxWidth:Int,size:Int,col:Color){g.font=Font("Segoe UI",Font.PLAIN,size);var row="";var yy=y;for(word in text.split(' ')){val next=if(row.isEmpty())word else row+" "+word;if(g.fontMetrics.stringWidth(next)>maxWidth&&row.isNotEmpty()){line(row,x,yy,size,col);yy+=size+5;row=word}else row=next};if(row.isNotEmpty())line(row,x,yy,size,col)}
+                        if(layout==6)center("Ustawienia zapisują się automatycznie. ESC wraca.",389,14,ice)
+                        if(layout==7){val c=settings.selectedClass;val weapon=settings.effectiveWeapon();val mastery=profile.masteryXp(c);center(c.displayName+"  •  Mistrzostwo "+profile.masteryLevel(c)+"/5  •  "+mastery+" PD",165,22,gold);plate(116,181,728,94);line("PASYW: "+c.passiveTitle,136,208,17,ice,true);wrapped(c.passiveDesc,136,231,688,15,pale);line("TARCZA "+c.maxShield+"   |   RUCH "+c.moveSpeed+"   |   ULT "+c.ultName,136,263,14,gold,true);plate(116,288,728,115);line(weapon.title,136,316,20,ice,true);line("Obrażenia "+weapon.damage+"  •  czas salwy "+weapon.fireRate+" s  •  pociski "+weapon.pelletCount,136,341,15,pale);wrapped("ALT: "+weapon.altFireName+" — "+weapon.altFireDesc,136,366,688,14,gold)}
+                        if(layout==8){center("ODŁAMKI POPIOŁU: "+profile.ashShards,132,17,ice);if(workshopMessage.isNotBlank())center(workshopMessage.take(100),413,14,gold)}
                         for(b in DesktopRules.buttons(layout)){
                             val idx=b.id()-11;val choice=if(layout==3)s.choices.getOrNull(idx) else null
                             if(layout==3&&idx in 0..2&&choice==null)continue
-                            g.color=if(hover==b.id())Color(90,51,28,245) else Color(24,18,23,240);g.fillRoundRect(b.x(),b.y(),b.w(),b.h(),10,10)
+                            val upgrade=if(layout==8)MetaUpgrade.entries.getOrNull(b.id()-40)else null;val rank=if(upgrade==null)0 else profile.metaRank(upgrade);val cost=if(upgrade==null)0 else upgrade.baseCost+rank*upgrade.costStep;val disabled=upgrade!=null&&(rank>=upgrade.maxRank||profile.ashShards<cost);g.color=if(disabled)Color(28,27,30,235)else if(hover==b.id())Color(90,51,28,245) else Color(24,18,23,240);g.fillRoundRect(b.x(),b.y(),b.w(),b.h(),10,10)
                             g.color=if(hover==b.id()||b.id()==1)gold else Color(120,87,64);g.drawRoundRect(b.x(),b.y(),b.w(),b.h(),10,10)
-                            val label=if(layout==1)menuLabels[b.id()]?:"" else choice?.title?:when(b.id()){1->when(layout){2->"WZNÓW";5->"KOLEJNY ETAP";else->"NOWA PRÓBA"};10->"MENU GŁÓWNE";14->if(layout==3)"LOSUJ PONOWNIE ("+s.rerollsRemaining+")" else "POWTÓRZ";else->""}
-                            val size=if(b.id()==1)22 else 15;g.font=Font("Segoe UI",Font.BOLD,size)
-                            line(label,if(choice!=null)b.x()+18 else b.x()+(b.w()-g.fontMetrics.stringWidth(label))/2,if(choice!=null)b.y()+25 else b.y()+b.h()/2+size/3,size,if(b.id()==1)gold else pale,true)
-                            if(choice!=null)line(choice.description.take(90),b.x()+18,b.y()+49,13,pale)
+                            val label=if(upgrade!=null)upgrade.title else if(layout==1)menuLabels[b.id()]?:"" else if(layout>=6)optionLabels[b.id()]?:"" else if(b.id()==15)"OPCJE / F5" else choice?.title?:when(b.id()){1->when(layout){2->"WZNÓW";5->"KOLEJNY ETAP";else->"NOWA PRÓBA"};10->"MENU GŁÓWNE";14->if(layout==3)"LOSUJ PONOWNIE ("+s.rerollsRemaining+")" else "POWTÓRZ";else->""}
+                            val size=fit(label,b.w(),if(b.id()==1)22 else 15);g.font=Font("Segoe UI",Font.BOLD,size)
+                            line(label,if(choice!=null)b.x()+18 else b.x()+(b.w()-g.fontMetrics.stringWidth(label))/2,if(upgrade!=null)b.y()+22 else if(choice!=null)b.y()+25 else b.y()+b.h()/2+size/3,size,if(disabled)Color(150,145,143) else if(b.id()==1)gold else pale,true)
+                            if(choice!=null)line(choice.description.take(90),b.x()+18,b.y()+49,13,pale);if(upgrade!=null){val info=if(rank>=upgrade.maxRank)"MAKSIMUM" else "RANGA "+rank+"/"+upgrade.maxRank+"  •  "+cost+" ODŁ.";line(info,b.x()+12,b.y()+39,12,if(disabled)pale else gold,true);wrapped(upgrade.desc,b.x()+12,b.y()+52,b.w()-24,11,ice)}
                         }
-                        if(layout==1)center("F11 pełny ekran  •  F6 rozdzielczość  •  F7 czułość  •  F9 pęd",489,13,ice)
+
                     }
                     else -> {
                         plate(12,12,270,115);line("%.1f s   •   FALA %d".format(s.timeSec,s.wave),26,39,23,gold,true)
@@ -88,7 +95,10 @@ void main(){color=texture(overlay,uv);}""")
                         plate(w-240,12,228,100);line("ULT ${(s.ultCharge*100).toInt().coerceIn(0,100)}%  •  DZWON ${(s.bellCharge*100).toInt().coerceIn(0,100)}%",w-226,39,15,gold,true)
                         line("${s.fpsEstimate} FPS  •  ${s.difficultyLabel}",w-226,67,14)
                         line("PĘD "+String.format("%.1f",speed)+" m/s  •  "+fw+"×"+fh,w-226,88,13,ice,true);if(s.stageObjectiveText.isNotBlank()){plate(12,134,270,62);line(s.stageTitle.take(28),26,158,15,gold,true);line(s.stageObjectiveText.take(36),26,181,14,ice)};if(s.bossActive){plate(240,15,480,45);center(s.bossName,35,16,gold);g.color=Color(130,20,35);g.fillRect(254,43,((452*s.bossHpRatio).coerceIn(0f,452f)).toInt(),5)}
-                        if(s.mode==GameMode.PLAYING){g.color=if(s.hitMarker>0)gold else pale;g.drawLine(w/2-9,h/2,w/2-3,h/2);g.drawLine(w/2+3,h/2,w/2+9,h/2);g.drawLine(w/2,h/2-9,w/2,h/2-3);g.drawLine(w/2,h/2+3,w/2,h/2+9)}
+                        if(s.mode==GameMode.PLAYING){
+                            val progress=s.xpProgress.coerceIn(0f,1f);g.color=Color(26,20,30,220);g.fillRoundRect(26,108,240,8,5,5);g.color=ice;g.fillRoundRect(26,108,(240*progress).toInt(),8,5,5)
+                            for(d in s.damageNumbers.take(16)){val x=DesktopRules.projectedX(fw,fh,d.xNorm.toDouble());val y=DesktopRules.projectedY(fw,fh,d.yNorm.toDouble());if(!DesktopRules.damageVisible(x,y,d.amount,d.alpha))continue;val a=(255*d.alpha.coerceIn(0f,1f)).toInt();val text=if(d.isCrit)"KRYT "+d.amount else d.amount.toString();val size=if(d.isCrit)20 else 16;g.font=Font("Segoe UI",Font.BOLD,size);val xx=x-g.fontMetrics.stringWidth(text)/2;line(text,xx+1,y+2,size,Color(0,0,0,a),true);line(text,xx,y,size,if(d.isCrit)Color(255,195,90,a)else Color(235,240,246,a),true)}
+                            g.color=if(s.hitMarker>0)gold else pale;g.drawLine(w/2-9,h/2,w/2-3,h/2);g.drawLine(w/2+3,h/2,w/2+9,h/2);g.drawLine(w/2,h/2-9,w/2,h/2-3);g.drawLine(w/2,h/2+3,w/2,h/2+9)}
                         if(s.subtitleText.isNotBlank())center(s.subtitleText.take(100),h-65,16,ice)
                         if(s.narratorLine.isNotBlank())center(s.narratorLine.take(105),h-90,15,pale)
                         if(s.mode==GameMode.CUTSCENE_INTRO||s.mode==GameMode.CUTSCENE_BOSS){center(s.cutsceneTitle,h/2-20,35,gold);center(s.cutsceneSubtitle.take(100),h/2+22,16)}
@@ -112,7 +122,7 @@ fun main(args:Array<String>){
     val smoke="--smoke" in args
     val smokePath=args.getOrNull(args.indexOf("--smoke")+1)?.takeUnless{it.startsWith("--")}
     val folder=if(smoke) File(smokePath?:"desktop-smoke").apply{mkdirs()} else File(System.getenv("LOCALAPPDATA")?:System.getProperty("user.home"),"EmberAbyss-AIStudio").apply{mkdirs()}
-    val store=ProfileStore(folder);var profile=store.loadOrDetect()
+    val hadProfile=File(folder,"ember_profile.json").exists();val store=ProfileStore(folder);var profile=store.loadOrDetect();if(!hadProfile){profile=profile.copy(settings=profile.settings.copy(autoFire=false));store.save(profile)}
     val audio=AudioEngine3D()
     var snapshot=HudSnapshot()
         lateinit var sim:GameSimulation
@@ -124,7 +134,7 @@ fun main(args:Array<String>){
             sim.bestTimeSec=profile.bestTimeSec;sim.metaRanks=profile.metaRanks;sim.bestiaryKills=profile.bestiaryKills;sim.forgedRunes=profile.forgedRunes
         }
     })
-    sim.settings=profile.settings.copy(autoFire=false,gyroEnabled=false,simpleMobileControls=false);sim.metaRanks=profile.metaRanks;sim.bestiaryKills=profile.bestiaryKills;sim.forgedRunes=profile.forgedRunes;sim.bestTimeSec=profile.bestTimeSec
+    sim.settings=profile.settings.copy(gyroEnabled=false,simpleMobileControls=false);sim.metaRanks=profile.metaRanks;sim.bestiaryKills=profile.bestiaryKills;sim.forgedRunes=profile.forgedRunes;sim.bestTimeSec=profile.bestTimeSec
     val err=GLFWErrorCallback.createPrint(System.err).set()
     check(glfwInit()){"Could not initialize native GLFW"}
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);glfwWindowHint(GLFW_VISIBLE,if(smoke) GLFW_FALSE else GLFW_TRUE)
@@ -135,9 +145,9 @@ fun main(args:Array<String>){
     val hud=DesktopHud();val fwBuf=IntArray(1);val fhBuf=IntArray(1);glfwGetFramebufferSize(win,fwBuf,fhBuf);var fbw=fwBuf[0].coerceAtLeast(1);var fbh=fhBuf[0].coerceAtLeast(1)
     renderer.onSurfaceChanged(fbw,fbh)
     glfwSetFramebufferSizeCallback(win){_,w,h->if(w>0&&h>0){fbw=w;fbh=h;renderer.onSurfaceChanged(w,h)}}
-    var lastX=0.0;var lastY=0.0;var firstMouse=true;var grabbed=false;var focused=true;var hover=0;var blockFire=true;var fullscreen=false;var windowWidth=requestedW;var windowHeight=requestedH;var windowX=80;var windowY=80;var resolutionIndex=1;sim.desktopMomentum=true
+    var lastX=0.0;var lastY=0.0;var firstMouse=true;var grabbed=false;var focused=true;var hover=0;var blockFire=true;var fullscreen=false;var windowWidth=requestedW;var windowHeight=requestedH;var windowX=80;var windowY=80;var resolutionIndex=1;var sheet=0;var workshopMessage="";sim.desktopMomentum=true
     fun mouseCapture(value:Boolean){if(grabbed==value)return;grabbed=value;firstMouse=true;blockFire=true;sim.input.pendingYawDelta=0f;sim.input.pendingPitchDelta=0f;glfwSetInputMode(win,GLFW_CURSOR,if(value)GLFW_CURSOR_DISABLED else GLFW_CURSOR_NORMAL);if(glfwRawMouseMotionSupported())glfwSetInputMode(win,GLFW_RAW_MOUSE_MOTION,if(value)GLFW_TRUE else GLFW_FALSE)}
-        fun layoutMode()=when(sim.mode){GameMode.MENU,GameMode.OPTIONS,GameMode.CODEX->1;GameMode.PAUSED->if(sim.stageCleared)5 else 2;GameMode.CHOICE->3;GameMode.DEAD->4;else->0}
+        fun layoutMode()=if(sheet>0)sheet else when(sim.mode){GameMode.MENU,GameMode.OPTIONS,GameMode.CODEX->1;GameMode.PAUSED->if(sim.stageCleared)5 else 2;GameMode.CHOICE->3;GameMode.DEAD->4;else->0}
     val ww=IntArray(1);val wh=IntArray(1)
     fun buttonAt(x:Double,y:Double):Int{glfwGetWindowSize(win,ww,wh);return DesktopRules.buttonAt(ww[0],wh[0],x,y,layoutMode())}
     glfwSetCursorPosCallback(win){_,x,y->if(grabbed&&focused){if(!firstMouse){sim.input.pendingYawDelta+=DesktopRules.lookDelta(x-lastX);sim.input.pendingPitchDelta+=DesktopRules.lookDelta(y-lastY)};lastX=x;lastY=y;firstMouse=false}else{hover=buttonAt(x,y)}}
@@ -148,8 +158,11 @@ fun main(args:Array<String>){
         fullscreen=!fullscreen;firstMouse=true;blockFire=true}
     fun nextResolution(){if(fullscreen)toggleFullscreen();val sizes=listOf(1280 to 720,1600 to 900,1920 to 1080,2560 to 1440,3840 to 2160);val mode=glfwGetVideoMode(glfwGetPrimaryMonitor());val valid=sizes.filter{it.first<=(mode?.width()?:1920)&&it.second<=(mode?.height()?:1080)}.ifEmpty{listOf(1280 to 720)};resolutionIndex=(resolutionIndex+1)%valid.size;val size=valid[resolutionIndex];glfwSetWindowSize(win,size.first,size.second);blockFire=true;firstMouse=true}
     var lastMode=GameMode.MENU
-    fun saveSettings(){if(!smoke){profile=profile.copy(settings=sim.settings);store.save(profile)}}
+    fun saveSettings(){profile=profile.copy(settings=sim.settings);store.save(profile)}
     fun keyPress(key:Int,action:Int=GLFW_PRESS){
+        if(action==GLFW_PRESS&&key==GLFW_KEY_F5&&(sim.mode==GameMode.MENU||sim.mode==GameMode.PAUSED)){sheet=if(sheet==6)0 else 6;return}
+        if(action==GLFW_PRESS&&key==GLFW_KEY_F8&&sim.mode==GameMode.MENU){sheet=if(sheet==7)0 else 7;return}
+        if(sheet>0){if(action==GLFW_PRESS&&key==GLFW_KEY_ESCAPE)sheet=if(sheet==8)7 else 0;return}
         if(action==GLFW_PRESS)when(key){
             GLFW_KEY_ENTER->when(sim.mode){GameMode.MENU,GameMode.DEAD->{saveSettings();if(!profile.introSeen){profile=store.markIntroSeen(profile);sim.startIntroCutscene(true)}else sim.startRun()};GameMode.PAUSED->if(sim.stageCleared){sim.advanceToNextStage();saveSettings()};GameMode.CUTSCENE_INTRO,GameMode.CUTSCENE_BOSS->sim.skipCutscene();else->Unit}
             GLFW_KEY_ESCAPE->when(sim.mode){GameMode.PLAYING->sim.mode=GameMode.PAUSED;GameMode.PAUSED->if(!sim.stageCleared)sim.mode=GameMode.PLAYING;GameMode.MENU->glfwSetWindowShouldClose(win,true);else->sim.skipCutscene()}
@@ -167,7 +180,14 @@ fun main(args:Array<String>){
             GLFW_KEY_UP,GLFW_KEY_DOWN->if(sim.mode==GameMode.MENU){val cl=PlayerClass.entries;val pc=cl[(sim.settings.selectedClass.ordinal+if(key==GLFW_KEY_UP)1 else cl.size-1)%cl.size];sim.settings=sim.settings.copy(selectedClass=pc)}
         }
     }
-        fun click(id:Int){when(id){1->if(sim.mode==GameMode.PAUSED&&!sim.stageCleared)keyPress(GLFW_KEY_ESCAPE) else keyPress(GLFW_KEY_ENTER);2->keyPress(GLFW_KEY_RIGHT);3->keyPress(GLFW_KEY_UP);4->keyPress(GLFW_KEY_F4);5->keyPress(GLFW_KEY_F2);6->keyPress(GLFW_KEY_F3);7->keyPress(GLFW_KEY_F11);8->keyPress(GLFW_KEY_F7);9->keyPress(GLFW_KEY_F9);10->keyPress(GLFW_KEY_M);11,12,13->keyPress(GLFW_KEY_1+id-11);14->keyPress(GLFW_KEY_R)};blockFire=true;hover=0}
+            fun click(id:Int){when(id){
+        15->if(sim.mode==GameMode.MENU||sim.mode==GameMode.PAUSED)sheet=6
+        16->if(sim.mode==GameMode.MENU)sheet=7
+        29->sheet=if(sheet==8)7 else 0
+        30->if(sim.mode==GameMode.MENU&&sheet==7){sheet=8;workshopMessage=""}
+        in 20..27->if(sheet==6){val s=sim.settings;sim.settings=when(id){20->s.copy(aimAssist=!s.aimAssist);21->s.copy(autoFire=!s.autoFire);22->s.copy(motionBlurEnabled=!s.motionBlurEnabled);23->s.copy(dofEnabled=!s.dofEnabled);24->s.copy(hdrEnabled=!s.hdrEnabled);25->s.copy(autoResolution=!s.autoResolution);26->s.copy(baseFovDeg=when{ s.baseFovDeg<84f->90f;s.baseFovDeg<100f->104f;s.baseFovDeg<115f->120f;else->80f });else->s.copy(reducedShake=!s.reducedShake)};saveSettings()}
+        in 40..48->if(sheet==8&&sim.mode==GameMode.MENU){MetaUpgrade.entries.getOrNull(id-40)?.let{u->store.purchaseMetaUpgrade(profile.copy(settings=sim.settings),u).fold(onSuccess={profile=it;sim.metaRanks=profile.metaRanks;workshopMessage="Odblokowano rangę: "+u.title},onFailure={workshopMessage=it.message?:"Zakup niemożliwy"})}}
+        1->if(sim.mode==GameMode.PAUSED&&!sim.stageCleared)keyPress(GLFW_KEY_ESCAPE) else keyPress(GLFW_KEY_ENTER);2->keyPress(GLFW_KEY_RIGHT);3->keyPress(GLFW_KEY_UP);4->keyPress(GLFW_KEY_F4);5->keyPress(GLFW_KEY_F2);6->keyPress(GLFW_KEY_F3);7->keyPress(GLFW_KEY_F11);8->keyPress(GLFW_KEY_F7);9->keyPress(GLFW_KEY_F9);10->keyPress(GLFW_KEY_M);11,12,13->keyPress(GLFW_KEY_1+id-11);14->keyPress(GLFW_KEY_R)};blockFire=true;hover=0}
     glfwSetKeyCallback(win){_,key,_,action,_->keyPress(key,action)}
     val mx=DoubleArray(1);val my=DoubleArray(1)
     glfwSetMouseButtonCallback(win){_,button,action,_->if(action==GLFW_PRESS&&focused){if(sim.mode==GameMode.PLAYING&&grabbed){if(button==GLFW_MOUSE_BUTTON_RIGHT&&!blockFire)sim.input.altFirePressed=true}else if(button==GLFW_MOUSE_BUTTON_LEFT){glfwGetCursorPos(win,mx,my);click(buttonAt(mx[0],my[0]))}}}
@@ -177,15 +197,24 @@ fun main(args:Array<String>){
         var frames=0;val start=System.nanoTime()
         while(!glfwWindowShouldClose(win)) {
             glfwPollEvents()
-            if(sim.mode!=lastMode){lastMode=sim.mode;mouseCapture(sim.mode==GameMode.PLAYING&&focused);audio.setPaused(sim.mode==GameMode.PAUSED||sim.mode==GameMode.CHOICE)}
+            if(sim.mode!=lastMode){sheet=0;lastMode=sim.mode;mouseCapture(sim.mode==GameMode.PLAYING&&focused);audio.setPaused(sim.mode==GameMode.PAUSED||sim.mode==GameMode.CHOICE)}
             if(sim.mode==GameMode.PLAYING){
                 fun held(k:Int)=if(glfwGetKey(win,k)==GLFW_PRESS)1f else 0f
                 sim.input.moveX=held(GLFW_KEY_D)-held(GLFW_KEY_A);sim.input.moveY=held(GLFW_KEY_W)-held(GLFW_KEY_S);if(glfwGetMouseButton(win,GLFW_MOUSE_BUTTON_LEFT)!=GLFW_PRESS&&glfwGetMouseButton(win,GLFW_MOUSE_BUTTON_RIGHT)!=GLFW_PRESS)blockFire=false;sim.input.firing=focused&&!blockFire&&glfwGetMouseButton(win,GLFW_MOUSE_BUTTON_LEFT)==GLFW_PRESS;if(!focused){sim.input.moveX=0f;sim.input.moveY=0f}
             }else{sim.input.moveX=0f;sim.input.moveY=0f;sim.input.firing=false}
-            if(smoke&&frames==90){sim.startRun(true);sim.input.moveY=1f}
+            if(smoke&&frames==40){click(15);check(sheet==6);val before=sim.settings.aimAssist;click(20);check(sim.settings.aimAssist!=before&&store.loadOrDetect().settings.aimAssist!=before);click(20);check(sim.settings.aimAssist==before&&store.loadOrDetect().settings.aimAssist==before)}
+            if(smoke&&frames==60){click(29);click(16);check(sheet==7)}
+            if(smoke&&frames==70){click(30);check(sheet==8);val before=profile.copy(ashShards=100,metaRanks=emptyMap());profile=before;click(40);check(profile.ashShards==60&&profile.metaRank(MetaUpgrade.EMBER_POWER)==1);val disk=store.loadOrDetect();check(disk.ashShards==60&&disk.metaRank(MetaUpgrade.EMBER_POWER)==1);click(41);check(profile.ashShards==15&&profile.metaRank(MetaUpgrade.RITUAL_HASTE)==1);click(42);check(profile.ashShards==15&&profile.metaRank(MetaUpgrade.WARD_SHELL)==0)}
+            if(smoke&&frames==90){click(29);click(29);check(sheet==0);sim.startRun(true);sim.input.moveY=1f}
             if(smoke&&frames>90&&sim.mode==GameMode.PLAYING){sim.input.moveX=.35f;sim.input.firing=true}
             renderer.onDrawFrame()
-            hud.draw(snapshot,sim.settings,profile,fbw,fbh,hover,hypot(sim.vx,sim.vz),sim.desktopMomentum,force=smoke&&frames==500)
+            hud.draw(snapshot,sim.settings,profile,fbw,fbh,hover,hypot(sim.vx,sim.vz),sim.desktopMomentum,sheet,workshopMessage,force=smoke&&(frames==50||frames==65||frames==80||frames==500))
+            if(smoke&&frames in listOf(50,65,80)){
+                val buffer=BufferUtils.createByteBuffer(fbw*fbh*4);glReadPixels(0,0,fbw,fbh,GL_RGBA,GL_UNSIGNED_BYTE,buffer)
+                val img=BufferedImage(fbw,fbh,BufferedImage.TYPE_INT_RGB)
+                for(y in 0 until fbh)for(x in 0 until fbw){val i=(y*fbw+x)*4;img.setRGB(x,fbh-1-y,((buffer.get(i).toInt() and 255) shl 16)or((buffer.get(i+1).toInt() and 255) shl 8)or(buffer.get(i+2).toInt() and 255))}
+                ImageIO.write(img,"png",File(folder,"native-sheet-"+frames+".png"))
+            }
             if(smoke&&frames==500){
                 val buffer=BufferUtils.createByteBuffer(fbw*fbh*4);glReadPixels(0,0,fbw,fbh,GL_RGBA,GL_UNSIGNED_BYTE,buffer)
                 val img=BufferedImage(fbw,fbh,BufferedImage.TYPE_INT_RGB)
