@@ -1389,12 +1389,12 @@ private fun InstructionsDialogOverlay(onClose: () -> Unit) {
                         }
                         1 -> {
                             GuideSection(
-                                title = "7 KLAS POSTACI I 14 BRONI",
+                                title = "7 KLAS POSTACI I 16 BRONI",
                                 accent = EmberGold,
                                 body = "• KLASY: Każda z 7 klas (od szybkiego Wędrowca po pancernego Strażnika Progu) ma inną liczbę tarcz, prędkość, moc ULT i umiejętność pasywną.\n" +
-                                    "• SWOBODA WYBORU: W ekranie ARSENAŁ możesz połączyć DOWOLNĄ klasę z dowolną z 14 broni (w tym Palnik Kafarowy, Laska Mrozu, Rozszczepiacz Pryzmatu i Piła Pokuty).\n" +
+                                    "• SWOBODA WYBORU: W ekranie ARSENAŁ możesz połączyć DOWOLNĄ klasę z dowolną z 16 broni (w tym Kompas Eteru, Klepsydra Szronu, Palownik Katedry, Relikwiarz Mrozu, Rozszczepiacz Zaćmienia i Piła Pokutna).\n" +
                                     "• POCISKI I TRAFIENIA: Każda broń ma unikalny pocisk (kolce, rykoszetujące pryzmy, piły, bomby łukowe) oraz własny efekt trafienia (lód, błyskawice, krwawe odłamki, fale uderzeniowe).\n" +
-                                    "• ALT-OGIEŃ: Każda broń ma strzał alternatywny (np. Łuk Gromu, Krąg Kadzidła, Grad Pryzmatów, Piła Bumerang).\n" +
+                                    "• ALT-OGIEŃ: Każda broń ma strzał alternatywny (np. Łuk Gromu, Strefa Zimy, Grad Pryzmatów, Wicher Ostrzy).\n" +
                                     "• PRZECIĄŻENIE (I–IV): Co 2 ewolucje w trakcie biegu broń zyskuje trwały bonus do obrażeń."
                             )
                             GuideSection(

@@ -333,9 +333,12 @@ class GameSimulation(
     private var synSolarRiposte = false
     private var shieldBreakerPerk = false
     private var frostBreathPerk = false
+    private var aetherVectorPerk = false
     private var synIronBreaker = false
     private var synRimeShatter = false
     private var synUrnPyromancy = false
+    private var synAetherAscension = false
+    private var synWinterJudgment = false
     private var inNovaBurst = false
     private var inShatterBurst = false
     private var counterWindowTimer = 0f
@@ -493,6 +496,7 @@ class GameSimulation(
     val pBounce = IntArray(MAX_PROJ)
     val pBoomerang = FloatArray(MAX_PROJ)
     val pHazardType = IntArray(MAX_PROJ)
+    val pSlowSeconds = FloatArray(MAX_PROJ)
 
     // XP Gems pool (gValue == 99 denotes Crimson Blood Vitality Orb!)
     val gActive = BooleanArray(MAX_GEMS)
@@ -841,9 +845,12 @@ class GameSimulation(
         synSolarRiposte = false
         shieldBreakerPerk = false
         frostBreathPerk = false
+        aetherVectorPerk = false
         synIronBreaker = false
         synRimeShatter = false
         synUrnPyromancy = false
+        synAetherAscension = false
+        synWinterJudgment = false
         inNovaBurst = false
         inShatterBurst = false
         counterWindowTimer = 0f
@@ -996,6 +1003,7 @@ class GameSimulation(
                 "evo_bell_shatter" -> { bellCooldownSec = max(4.2f, bellCooldownSec - 1.6f); shatterCorePerk = true; activeEvolutions.add("Pęknięcie Spiżu") }
                 "evo_shield_breaker" -> { shieldBreakerPerk = true; dmgMult *= 1.10f; activeEvolutions.add("Pogromca Tarcz") }
                 "evo_frost_breath" -> { frostBreathPerk = true; slowOnHit = true; critChance = min(0.85f, critChance + 0.10f); activeEvolutions.add("Lodowy Oddech") }
+                "evo_aether_vector" -> { aetherVectorPerk = true; activeEvolutions.add("Wektor Eteru") }
                 "pact_blood" -> { bloodPact = true; dmgMult *= 1.48f; maxShield = max(1f, maxShield - 1f); shield = min(shield, maxShield); activePacts.add("Pakt Krwi") }
                 "pact_whisper" -> { whisperPact = true; moveMult *= 1.22f; ultCharge = min(1f, ultCharge + 0.45f); activePacts.add("Pakt Szeptu") }
                 "pact_shadow" -> { shadowPact = true; fireRateMult *= 1.32f; gemMagnetBonus += 7f; activePacts.add("Pakt Cienia") }
@@ -1151,6 +1159,12 @@ class GameSimulation(
                 }
                 SynergyDef.URN_PYROMANCY -> {
                     synUrnPyromancy = true
+                }
+                SynergyDef.AETHER_ASCENSION -> {
+                    synAetherAscension = true
+                }
+                SynergyDef.WINTER_JUDGMENT -> {
+                    synWinterJudgment = true
                 }
             }
             showSubtitle("SYNERGIA: ${syn.title.uppercase()}", 2.6f)
@@ -1516,6 +1530,11 @@ class GameSimulation(
             dashTimer -= dt
             vx = dashDirX * 24f
             vz = dashDirZ * 24f
+        } else if (!grounded && settings.momentumFlow) {
+            val airVel = floatArrayOf(vx, vz)
+            MomentumFlow.accelerate(airVel, normWishX, normWishZ, speed, dt)
+            vx = airVel[0]
+            vz = airVel[1]
         } else {
             val accel = if (grounded) 15f else 7.5f
             vx += (normWishX * speed - vx) * min(1f, accel * dt)
@@ -1913,7 +1932,7 @@ class GameSimulation(
             WeaponDef.SAWED_REAPER -> 0.90f
             WeaponDef.PENANCE_RIPPER -> 0.86f
             WeaponDef.IMPALE_REPEATER -> 0.84f
-            WeaponDef.VOID_LANCE -> 0.78f
+            WeaponDef.VOID_LANCE, WeaponDef.FROST_HOURGLASS -> 0.78f
             WeaponDef.STORM_GLAIVE -> 0.72f
             WeaponDef.BELL_CANTOR -> 0.66f
             WeaponDef.ASH_CENSER -> 0.62f
@@ -1921,6 +1940,7 @@ class GameSimulation(
             WeaponDef.RIME_CONDUIT -> 0.56f
             WeaponDef.PRISM_SPLITTER -> 0.54f
             WeaponDef.SUNBURST_CARBINE -> 0.52f
+            WeaponDef.AETHER_COMPASS -> 0.50f
             WeaponDef.RELIC_RIFLE -> 0.48f
         }
         val kickScale = if (settings.reducedShake) 0.32f else 1.0f
@@ -1950,7 +1970,12 @@ class GameSimulation(
         val rZ = -sin(yaw)
 
         val wepOverdriveDmg = 1f + (runWeaponLevel - 1) * 0.08f
-        val dmg = wep.damage * effectiveDamageMult() * wepOverdriveDmg * (1f + bloodEmber * 0.25f) * (if (ultActiveTimer > 0f) 1.38f else 1f)
+        val airBonus = if (!grounded) {
+            (if (wep == WeaponDef.AETHER_COMPASS) 1.30f else 1f) *
+                (if (aetherVectorPerk) 1.15f else 1f) *
+                (if (synAetherAscension) 1.20f else 1f)
+        } else 1f
+        val dmg = wep.damage * effectiveDamageMult() * wepOverdriveDmg * airBonus * (1f + bloodEmber * 0.25f) * (if (ultActiveTimer > 0f) 1.38f else 1f)
         val pellets = (if (ultActiveTimer > 0f) wep.pelletCount + 1 else wep.pelletCount) + (if (twinBolts) 1 else 0)
         // Spawn projectiles from the right-lower weapon barrel converging dynamically onto the crosshair ray hit
         val aimDist = computeAimDistance(camX, camY, camZ, fwdX, fwdY, fwdZ)
@@ -1971,7 +1996,7 @@ class GameSimulation(
         val baseRadius = when (wep) {
             WeaponDef.ECLIPSE_SCYTHE -> 0.48f
             WeaponDef.PENANCE_RIPPER -> 0.44f
-            WeaponDef.BLOOD_MORTAR -> 0.36f
+            WeaponDef.BLOOD_MORTAR, WeaponDef.FROST_HOURGLASS -> 0.36f
             WeaponDef.ASH_CENSER, WeaponDef.IMPALE_REPEATER -> 0.34f
             WeaponDef.PRISM_SPLITTER, WeaponDef.RIME_CONDUIT -> 0.31f
             else -> 0.28f
@@ -2017,7 +2042,8 @@ class GameSimulation(
                 visualKind = wep.visualKind,
                 hitStyle = wep.hitStyle,
                 gravity = runeGrav,
-                bounce = baseBounce
+                bounce = baseBounce,
+                slowSeconds = if (wep == WeaponDef.FROST_HOURGLASS) 1.8f else 0f
             )
         }
         if (hasArtifact(Artifact.THUNDER_RELIQUARY) && shotCounter % 4 == 0) {
@@ -2301,6 +2327,55 @@ class GameSimulation(
                 triggerWeaponFire(1.30f, 1.85f, 0.68f, 2.55f)
                 triggerWeaponImpact(camX + fwdX * 6f, camY + fwdY * 6f, camZ + fwdZ * 6f, 0.95f, 1.7f, 0.62f, 2.5f)
                 audio.playEnemyDeath(0f, true)
+            }
+            WeaponDef.AETHER_COMPASS -> {
+                val convergence = (aimDist - 0.95f).coerceIn(3.0f, 30f)
+                for (side in -1..1) {
+                    val offset = side * 0.23f
+                    val sx = muzzleX + rX * offset
+                    val sz = muzzleZ + rZ * offset
+                    val dx = convX - rX * offset / convergence
+                    val dz = convZ - rZ * offset / convergence
+                    val length = sqrt(dx * dx + convY * convY + dz * dz).coerceAtLeast(0.01f)
+                    spawnProjectile(
+                        friendly = true, x = sx, y = muzzleY, z = sz,
+                        vx = dx / length * 48f, vy = convY / length * 48f, vz = dz / length * 48f,
+                        dmg = baseAltDmg * 1.65f, pierce = pierceCount,
+                        radius = 0.32f, life = 1.6f, cr = 0.65f, cg = 1.65f, cb = 1.45f,
+                        visualKind = 7, hitStyle = 3
+                    )
+                }
+                triggerWeaponFire(0.96f, 0.65f, 1.65f, 1.45f)
+                triggerWeaponImpact(camX + fwdX * 5f, camY + fwdY * 5f, camZ + fwdZ * 5f, 0.82f, 0.65f, 1.65f, 1.45f)
+                audio.playParry()
+            }
+            WeaponDef.FROST_HOURGLASS -> {
+                val distance = aimDist.coerceIn(3.5f, 28f)
+                val cx = camX + fwdX * distance
+                val cy = camY + fwdY * distance
+                val cz = camZ + fwdZ * distance
+                triggerRipple(cx, cz, 0.46f, 1.05f, 1.85f, 1.25f)
+                triggerWeaponImpact(cx, cy, cz, 0.95f, 0.46f, 1.05f, 1.85f)
+                triggerWeaponFire(0.95f, 0.46f, 1.05f, 1.85f)
+                spawnHitEffects(cx, cy, cz, hitStyle = 2, isCrit = true)
+                for (i in 0 until MAX_ENEMIES) {
+                    if (!eActive[i] || eDissolve[i] > 0f) continue
+                    val dx = eX[i] - cx; val dy = eY[i] - cy; val dz = eZ[i] - cz
+                    if (dx * dx + dy * dy + dz * dz > 5.5f * 5.5f) continue
+                    val length = sqrt(dx * dx + dy * dy + dz * dz)
+                    val steps = max(1, (length / 0.4f).toInt() + 1)
+                    var blocked = false
+                    for (step in 1 until steps) {
+                        val t = step.toFloat() / steps
+                        if (ArenaLayout.hitsSolidCover(cx + dx * t, cy + dy * t, cz + dz * t, 0.15f)) { blocked = true; break }
+                    }
+                    if (blocked) continue
+                    damageEnemy(i, baseAltDmg * 1.5f, isCrit = false)
+                    eSlowTimer[i] = max(eSlowTimer[i], 3.2f)
+                    eStatus[i] = eStatus[i] or StatusFlags.SLOWED.bit
+                    spawnBurst(eX[i], eY[i], eZ[i], 6, 0.46f, 1.05f, 1.85f, 5f)
+                }
+                audio.playBell()
             }
             WeaponDef.IMPALE_REPEATER -> {
                 // 5 heavy iron harpoons triggering shield Guard-Break
@@ -3698,9 +3773,9 @@ class GameSimulation(
                     if ((chainSpark || thunderSpearPerk || hasArtifact(Artifact.STORM_EYE) || currentMutator == ArenaMutator.STORM_SURGE) && isCrit) {
                         spawnChainSpark(e, dealtDmg * (if (thunderSpearPerk) 0.62f else 0.45f))
                     }
-                    if (slowOnHit || pHitStyle[i] == 2) {
+                    if (slowOnHit || pHitStyle[i] == 2 || pSlowSeconds[i] > 0f) {
                         val slowMult = if (hasArtifact(Artifact.CRYO_RELIQUARY)) 1.30f else 1f
-                        val slowDur = (2.4f + bestiaryTier(EnemyKind.PLAGUE_CENSER) * 0.22f) * slowMult
+                        val slowDur = max(pSlowSeconds[i], 2.4f + bestiaryTier(EnemyKind.PLAGUE_CENSER) * 0.22f) * slowMult
                         eSlowTimer[e] = max(eSlowTimer[e], slowDur)
                         eStatus[e] = eStatus[e] or StatusFlags.SLOWED.bit
                     }
@@ -3882,7 +3957,8 @@ class GameSimulation(
         val judgmentMult = if (isJudgment) {
             (if (executionJudgmentPerk) 1.65f else 1.45f) * shatterComboMult
         } else 1f
-        val finalDmg = baseAmount * critMult * execMult * judgmentMult * squidBonus * juggBonus * heraldBonus * archonBonus * titanBonus * execMarkBonus * frostBonus
+        val winterBonus = if (synWinterJudgment && eSlowTimer[idx] > 0f) 1.12f else 1f
+        val finalDmg = baseAmount * critMult * execMult * judgmentMult * squidBonus * juggBonus * heraldBonus * archonBonus * titanBonus * execMarkBonus * frostBonus * winterBonus
         eHp[idx] -= finalDmg
         eHitFlash[idx] = 1f
         hitMarker = 1f
@@ -4450,7 +4526,8 @@ class GameSimulation(
                 UpgradeOption("evo_ember_brand", ChoiceKind.EVOLUTION, "PRECYZJA", "Żelazne Piętno", "Piętno na trafienie · +12% obrażeń", 0xFFE89B3C, UpgradeRarity.RARE),
                 UpgradeOption("evo_bell_shatter", ChoiceKind.EVOLUTION, "DZWON", "Pęknięcie Spiżu", "−1.6 s CD Dzwonu · +35% obr. Rozłamu", 0xFFC77DFF, UpgradeRarity.EPIC),
                 UpgradeOption("evo_shield_breaker", ChoiceKind.EVOLUTION, "PRZEŁAMANIE", "Pogromca Tarcz", "+28% obr. w opancerzonych · +50% obr. Przełamania", 0xFFE07A5F, UpgradeRarity.RARE),
-                UpgradeOption("evo_frost_breath", ChoiceKind.EVOLUTION, "MRÓZ", "Lodowy Oddech", "Krytyki spowalniają obszarowo · +10% szansy kryta", 0xFF72EFDD, UpgradeRarity.EPIC)
+                UpgradeOption("evo_frost_breath", ChoiceKind.EVOLUTION, "MRÓZ", "Lodowy Oddech", "Krytyki spowalniają obszarowo · +10% szansy kryta", 0xFF72EFDD, UpgradeRarity.EPIC),
+                UpgradeOption("evo_aether_vector", ChoiceKind.EVOLUTION, "MOBILNOŚĆ", "Wektor Eteru", "+15% obrażeń podstawowych w powietrzu", 0xFF78DCCC, UpgradeRarity.RARE)
             )
         }
         activeChoices = pool.shuffled().take(3)
@@ -5039,7 +5116,8 @@ class GameSimulation(
         homing: Boolean = false, explosiveRadius: Float = 0f,
         visualKind: Int = 0, hitStyle: Int = 0,
         gravity: Float = 0f, bounce: Int = 0,
-        boomerang: Float = 0f, hazardType: Int = 0
+        boomerang: Float = 0f, hazardType: Int = 0,
+        slowSeconds: Float = 0f
     ) {
         for (i in 0 until MAX_PROJ) {
             if (!pActive[i]) {
@@ -5059,6 +5137,7 @@ class GameSimulation(
                 pBounce[i] = bounce
                 pBoomerang[i] = boomerang
                 pHazardType[i] = hazardType
+                pSlowSeconds[i] = slowSeconds
                 return
             }
         }

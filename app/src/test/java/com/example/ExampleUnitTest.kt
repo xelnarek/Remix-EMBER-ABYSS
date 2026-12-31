@@ -17,7 +17,7 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun weaponsAndBestiaryCatalogAreComplete() {
-        assertEquals(14, WeaponDef.entries.size)
+        assertEquals(16, WeaponDef.entries.size)
         assertEquals(7, PlayerClass.entries.size)
         assertTrue(WeaponDef.entries.all { it.altFireName.isNotBlank() && it.altFireCooldown > 1f })
 
@@ -26,7 +26,7 @@ class ExampleUnitTest {
         assertEquals(2, EnemyKind.entries.count { it.isBoss })
         assertEquals(17, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
         assertEquals(18, Artifact.entries.size)
-        assertEquals(22, com.example.ember.model.SynergyDef.entries.size)
+        assertEquals(24, com.example.ember.model.SynergyDef.entries.size)
         assertEquals(13, com.example.ember.model.ForgedRune.entries.size)
         assertTrue(ArenaMutator.entries.size >= 5)
 
@@ -203,7 +203,7 @@ class ExampleUnitTest {
     @Test
     fun evolutionsSynergiesAndBuildSummaryTelemetryWork() {
         val synergies = com.example.ember.model.SynergyDef.entries
-        assertEquals(22, synergies.size)
+        assertEquals(24, synergies.size)
         synergies.forEach { s ->
             assertTrue(s.title.isNotBlank() && s.partA.isNotBlank() && s.partB.isNotBlank() && s.effectSummary.isNotBlank())
         }

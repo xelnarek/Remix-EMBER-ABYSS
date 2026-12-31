@@ -30,7 +30,7 @@ class HybridArsenalTest {
     private fun pellet(sim: GameSimulation): Int = sim.pActive.indices.first { sim.pActive[it] && sim.pFriendly[it] }
 
     @Test fun oldIdsRemainAndBothRelicsAreSelectable() {
-        assertEquals((0..11).toList(), WeaponDef.entries.map { it.id })
+        assertEquals((0..15).toList(), WeaponDef.entries.map { it.id })
         assertEquals(WeaponDef.ECLIPSE_SCYTHE, WeaponDef.byId(9))
         assertEquals(WeaponDef.AETHER_COMPASS, GameSettings(selectedWeaponId = 10).effectiveWeapon())
         assertEquals(WeaponDef.FROST_HOURGLASS, GameSettings(selectedWeaponId = 11).effectiveWeapon())

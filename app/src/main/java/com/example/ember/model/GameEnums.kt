@@ -151,23 +151,33 @@ enum class WeaponDef(
         0.29f, 48f, 49f, 1, 0.012f,
         "Żniwo Zaćmienia", "3 szerokie półksiężyce przebijające i piętnujące hordę", 4.7f, 0xFFC77DFF
     ),
+    AETHER_COMPASS(
+        10, "Kompas Eteru", "Runiczny kompas: +30% obrażeń w powietrzu",
+        0.18f, 31f, 48f, 1, 0.012f,
+        "Trzy Kierunki", "Trzy zbiegające się odłamki eteru (1.65× obrażeń)", 4.8f, 0xFF78DCCC
+    ),
+    FROST_HOURGLASS(
+        11, "Klepsydra Szronu", "Kryształy mrozu spowalniają na 1.8 s",
+        0.34f, 42f, 36f, 1, 0.015f,
+        "Strefa Zimy", "Strefa mrozu w punkcie celowania; promień 5.5 i spowolnienie 3.2 s", 5.6f, 0xFF91C9FF
+    ),
     IMPALE_REPEATER(
-        10, "Palownik Katedry", "Ciężkie żelazne harpuny łamiące pancerz",
+        12, "Palownik Katedry", "Ciężkie żelazne harpuny łamiące pancerz",
         0.25f, 44f, 62f, 1, 0.006f,
         "Salwa Kotwic", "5 ciężkich harpunów przebijających i wywołujących Przełamanie tarcz", 5.1f, 0xFFE07A5F
     ),
     RIME_CONDUIT(
-        11, "Relikwiarz Mrozu", "Kryształowe odłamki mrożące hordę",
+        13, "Relikwiarz Mrozu", "Kryształowe odłamki mrożące hordę",
         0.16f, 28f, 48f, 1, 0.015f,
         "Lodowa Lawina", "Mrożący wybuch i wieniec 10 odłamków lodu wokół celu", 5.3f, 0xFF72EFDD
     ),
     PRISM_SPLITTER(
-        12, "Rozszczepiacz Zaćmienia", "Pryzmatyczne kule odbijające się od kolumn",
+        14, "Rozszczepiacz Zaćmienia", "Pryzmatyczne kule odbijające się od kolumn",
         0.145f, 24f, 46f, 1, 0.012f,
         "Wiązka Pryzmatu", "7 rykoszetujących kul piętnujących cele po drodze", 4.8f, 0xFFFFD166
     ),
     PENANCE_RIPPER(
-        13, "Piła Pokutna", "Wirujące zębate ostrza tnące całe szeregi",
+        15, "Piła Pokutna", "Wirujące zębate ostrza tnące całe szeregi",
         0.30f, 38f, 41f, 1, 0.014f,
         "Wicher Ostrzy", "5 odbijających się krwawych pił przebijających i krwawiących wrogów", 5.0f, 0xFFF72585
     );
@@ -178,8 +188,8 @@ enum class WeaponDef(
             PENANCE_RIPPER -> 3
             BLOOD_MORTAR, ASH_CENSER -> 4
             IMPALE_REPEATER -> 5
-            RIME_CONDUIT -> 6
-            PRISM_SPLITTER, BASTION_STAFF -> 7
+            RIME_CONDUIT, FROST_HOURGLASS -> 6
+            PRISM_SPLITTER, BASTION_STAFF, AETHER_COMPASS -> 7
             BELL_CANTOR -> 8
             ECLIPSE_SCYTHE -> 1
             else -> 0
@@ -188,8 +198,8 @@ enum class WeaponDef(
     val hitStyle: Int
         get() = when (this) {
             BLOOD_MORTAR, PENANCE_RIPPER -> 1
-            RIME_CONDUIT -> 2
-            VOID_LANCE, STORM_GLAIVE, BASTION_STAFF -> 3
+            RIME_CONDUIT, FROST_HOURGLASS -> 2
+            VOID_LANCE, STORM_GLAIVE, BASTION_STAFF, AETHER_COMPASS -> 3
             ECLIPSE_SCYTHE, BELL_CANTOR -> 4
             IMPALE_REPEATER, SAWED_REAPER -> 5
             SUNBURST_CARBINE, PRISM_SPLITTER -> 6
@@ -832,7 +842,7 @@ enum class LoreChapter(
         "Siedmiu Wybrańców Progu",
         "REJESTR ZBROJOWNI · ZAPIS KLAS",
         "„Każdy przyszedł z innym orężem i innym grzechem, lecz wszyscy płacą tym samym popiołem.”",
-        "W kronikach przetrwały imiona siedmiu archetypów: od Wędrowca i Kustosza Lancy przez Kantora Dzwonu aż po Pokutnika igrającego ze śmiercią na jednej tarczy. Każdy może chwycić dowolną z czternastu relikwiowych broni w Zbrojowni, łącząc własną pasywkę i ULT z unikalnym strzałem alternatywnym.",
+        "W kronikach przetrwały imiona siedmiu archetypów: od Wędrowca i Kustosza Lancy przez Kantora Dzwonu aż po Pokutnika igrającego ze śmiercią na jednej tarczy. Każdy może chwycić dowolną z szesnastu relikwiowych broni w Zbrojowni, łącząc własną pasywkę i ULT z unikalnym strzałem alternatywnym.",
         "Eksperymentuj z zamianą broni w menu: np. Strażnik Progu z Lancą Próżni lub Pokutnik z Krwawym Moździerzem zmieniają tempo całej wyprawy.",
         0xFF2DCAD9,
         3
@@ -1132,6 +1142,20 @@ enum class SynergyDef(
         "Rozbłysk Krwi",
         "Rozbite Urny zadają 2× obr., piętnują wrogów i ładują +10% ULT",
         0xFFE83340
+    ),
+    AETHER_ASCENSION(
+        "Wzniesienie Eteru",
+        "Wektor Eteru",
+        "Taniec Pustki",
+        "+20% dodatkowych obrażeń podstawowych w powietrzu",
+        0xFF78DCCC
+    ),
+    WINTER_JUDGMENT(
+        "Wyrok Zimy",
+        "Echo Klepsydry",
+        "Pieczęć Mrozu",
+        "+12% obrażeń przeciw już spowolnionym wrogom",
+        0xFF91C9FF
     );
 
     fun matches(evolutions: Collection<String>, pacts: Collection<String>): Boolean {
@@ -1361,6 +1385,7 @@ data class GameSettings(
     val selectedStageId: Int = 0,
     val endlessMode: Boolean = false,
     val simpleMobileControls: Boolean = false,
+    val momentumFlow: Boolean = true,
     val selectedWeaponSkin: String = WeaponSkin.BLACKENED_IRON.name
 ) {
     fun effectiveWeapon(): WeaponDef =
@@ -2033,13 +2058,14 @@ val WeaponDef.rangeRating: Float
         WeaponDef.STORM_GLAIVE -> 0.94f
         WeaponDef.PRISM_SPLITTER -> 0.88f
         WeaponDef.RELIC_RIFLE -> 0.84f
-        WeaponDef.RIME_CONDUIT -> 0.82f
+        WeaponDef.AETHER_COMPASS, WeaponDef.RIME_CONDUIT -> 0.82f
         WeaponDef.SUNBURST_CARBINE -> 0.80f
         WeaponDef.BLOOD_MORTAR -> 0.78f
         WeaponDef.ECLIPSE_SCYTHE -> 0.74f
         WeaponDef.BASTION_STAFF -> 0.72f
         WeaponDef.PENANCE_RIPPER -> 0.70f
         WeaponDef.BELL_CANTOR -> 0.66f
+        WeaponDef.FROST_HOURGLASS -> 0.64f
         WeaponDef.ASH_CENSER -> 0.56f
         WeaponDef.SAWED_REAPER -> 0.36f
     }
@@ -2053,10 +2079,11 @@ val WeaponDef.critRating: Float
         WeaponDef.PRISM_SPLITTER -> 0.78f
         WeaponDef.BLOOD_MORTAR -> 0.76f
         WeaponDef.PENANCE_RIPPER -> 0.74f
+        WeaponDef.AETHER_COMPASS -> 0.72f
         WeaponDef.RELIC_RIFLE -> 0.68f
         WeaponDef.RIME_CONDUIT -> 0.66f
         WeaponDef.SUNBURST_CARBINE -> 0.62f
-        WeaponDef.BELL_CANTOR -> 0.56f
+        WeaponDef.FROST_HOURGLASS, WeaponDef.BELL_CANTOR -> 0.56f
         WeaponDef.BASTION_STAFF -> 0.54f
         WeaponDef.ASH_CENSER -> 0.50f
         WeaponDef.SAWED_REAPER -> 0.48f

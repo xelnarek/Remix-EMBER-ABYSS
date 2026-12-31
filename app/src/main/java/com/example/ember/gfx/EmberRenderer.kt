@@ -2011,10 +2011,12 @@ class EmberRenderer(
             7 -> lib.weaponStormGlaive.draw()
             8 -> lib.weaponAshCenser.draw()
             9 -> lib.weaponEclipseScythe.draw()
-            10 -> lib.weaponImpale.draw()
+            10 -> lib.weaponPrismSplitter.draw()
             11 -> lib.weaponRimeConduit.draw()
-            12 -> lib.weaponPrismSplitter.draw()
-            13 -> lib.weaponPenanceRipper.draw()
+            12 -> lib.weaponImpale.draw()
+            13 -> lib.weaponRimeConduit.draw()
+            14 -> lib.weaponPrismSplitter.draw()
+            15 -> lib.weaponPenanceRipper.draw()
             else -> lib.weapon.draw()
         }
 
@@ -2068,8 +2070,8 @@ class EmberRenderer(
         }
 
         val ringZ = when (activeWep.id) {
-            1, 10 -> -0.62f
-            7, 8, 9, 11, 12, 13 -> -0.54f
+            1, 12 -> -0.62f
+            7, 8, 9, 10, 11, 13, 14, 15 -> -0.54f
             else -> -0.46f
         }
         val ringSpin = t * (85f + sim.altFireCharge * 115f + sim.runWeaponLevel * 42f + recoil * 280f)
@@ -2094,10 +2096,10 @@ class EmberRenderer(
                 7 -> -1.12f
                 8 -> -0.84f
                 9 -> -0.98f
-                10 -> -1.04f
-                11 -> -0.96f
-                12 -> -0.88f
-                13 -> -0.82f
+                10, 14 -> -0.88f
+                11, 13 -> -0.96f
+                12 -> -1.04f
+                15 -> -0.82f
                 else -> -0.84f
             }
             val flareScale = (0.45f + flareStrength * 0.62f).coerceIn(0.4f, 1.35f)

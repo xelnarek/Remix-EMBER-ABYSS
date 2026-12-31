@@ -33,12 +33,12 @@ class OverhaulMechanicsTest {
 
     @Test
     fun expandedContentCatalogCountsMatch() {
-        assertEquals(14, WeaponDef.entries.size)
-        assertEquals(14, WeaponDef.entries.map { it.id }.toSet().size)
+        assertEquals(16, WeaponDef.entries.size)
+        assertEquals(16, WeaponDef.entries.map { it.id }.toSet().size)
         assertEquals(12, LoreChapter.entries.size)
         assertEquals(18, Artifact.entries.size)
         assertEquals(13, ForgedRune.entries.size)
-        assertEquals(22, SynergyDef.entries.size)
+        assertEquals(24, SynergyDef.entries.size)
     }
 
     @Test
