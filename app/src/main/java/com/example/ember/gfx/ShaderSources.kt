@@ -194,6 +194,7 @@ uniform vec3 uLightColor;
 uniform vec3 uFogColor;
 uniform float uTime;
 uniform float uArc;
+uniform float uActTheme;
 uniform float uArenaRadius;
 uniform int uParallaxSteps;
 uniform int uUseShadow;
@@ -276,19 +277,28 @@ void main() {
     float fresnel = pow(max(1.0 - ndv, 0.0001), 4.2);
     float shadow = sampleShadow(vShadowCoord, ndl);
 
-    // Desaturated wet obsidian & cold ash basalt floor (zero bright orange carpet wash)
-    vec3 envSky = mix(vec3(0.048, 0.056, 0.072), vec3(0.095, 0.032, 0.036), uArc);
-    vec3 envWarm = mix(vec3(0.068, 0.032, 0.022), vec3(0.11, 0.024, 0.022), uArc);
-    vec3 stoneTint = mix(albedo * vec3(0.62, 0.60, 0.64), vec3(0.055, 0.052, 0.058), 0.28);
-    vec3 ambient = stoneTint * (0.18 + envSky * 0.85) * ao;
-    vec3 diffuse = stoneTint * uLightColor * ndl * mix(0.16, 0.88, shadow) * 0.92;
-    float puddleWet = smoothstep(0.36, 0.08, roughness);
+    // Cool patinated basalt, deep violet-charcoal shadows & crisp wet-obsidian puddle reflections
+    float act2 = smoothstep(0.5, 1.0, uActTheme) * (1.0 - smoothstep(1.2, 1.8, uActTheme));
+    float act3 = smoothstep(1.3, 2.0, uActTheme);
+    vec3 envSky = mix(vec3(0.056, 0.068, 0.092), vec3(0.088, 0.044, 0.040), act2);
+    envSky = mix(envSky, vec3(0.048, 0.046, 0.086), act3);
+    envSky = mix(envSky, vec3(0.096, 0.032, 0.042), uArc);
+    vec3 envWarm = mix(vec3(0.072, 0.034, 0.024), vec3(0.115, 0.032, 0.020), act2);
+    envWarm = mix(envWarm, vec3(0.054, 0.026, 0.064), act3);
+    vec3 stoneTint = mix(albedo * vec3(0.68, 0.66, 0.72), vec3(0.068, 0.064, 0.078), 0.24);
+    vec3 ambient = stoneTint * (0.24 + envSky * 0.92) * ao;
+    vec3 diffuse = stoneTint * uLightColor * ndl * mix(0.22, 0.96, shadow) * 0.96;
+    float puddleWet = smoothstep(0.38, 0.08, roughness);
     vec3 R = reflect(-V, N);
-    float skyRefl = smoothstep(-0.06, 0.45, R.y);
-    float eclipseGlint = pow(max(dot(R, normalize(vec3(0.22, 0.36, -0.91))), 0.0), 24.0);
-    vec3 puddleEnv = mix(envWarm, envSky * 1.45, skyRefl) + mix(vec3(0.75, 0.60, 0.52), vec3(0.95, 0.16, 0.14), uArc) * eclipseGlint * 0.42;
-    vec3 specular = uLightColor * spec * shadow * (0.82 + puddleWet * 0.95)
-                  + puddleEnv * fresnel * mix(1.25, 0.10, roughness) * (0.65 + puddleWet * 0.85);
+    float skyRefl = smoothstep(-0.08, 0.48, R.y);
+    vec3 sunDir = normalize(mix(vec3(0.22, 0.36, -0.91), vec3(-0.18, 0.44, -0.88), act3));
+    float eclipseGlint = pow(max(dot(R, sunDir), 0.0), 42.0);
+    vec3 glintTint = mix(vec3(0.82, 0.68, 0.56), vec3(1.05, 0.44, 0.18), act2);
+    glintTint = mix(glintTint, vec3(0.76, 0.84, 1.12), act3);
+    glintTint = mix(glintTint, vec3(1.02, 0.18, 0.16), uArc);
+    vec3 puddleEnv = mix(envWarm, envSky * 1.55, skyRefl) + glintTint * eclipseGlint * 0.34;
+    vec3 specular = uLightColor * spec * shadow * (0.78 + puddleWet * 0.92)
+                  + puddleEnv * fresnel * mix(1.32, 0.12, roughness) * (0.68 + puddleWet * 0.90);
     vec3 col = ambient + diffuse + specular;
 
     // Subtle blood trench staining in the southern sunken zone
@@ -446,10 +456,13 @@ void main() {
     float fresnel = pow(max(1.0 - ndv, 0.0001), 3.6);
 
     vec3 baseCol = alb * uTint;
-    vec3 rimCol = mix(vec3(0.28, 0.08, 0.09), vec3(0.95, 0.42, 0.14), uMetallic);
-    vec3 col = baseCol * (0.14 + uLightColor * ndl * 1.15)
-             + uLightColor * spec * (0.18 + uMetallic * 0.92)
-             + rimCol * fresnel * 0.28
+    float upFactor = N.y * 0.5 + 0.5;
+    vec3 hemiAmb = mix(vec3(0.095, 0.065, 0.115), vec3(0.16, 0.19, 0.24), upFactor);
+    float baseBounce = exp(-max(0.0, vWorldPos.y) * 0.48);
+    vec3 rimCol = mix(vec3(0.24, 0.30, 0.38), vec3(0.92, 0.44, 0.18), uMetallic);
+    vec3 col = baseCol * (hemiAmb + uLightColor * ndl * 1.18 + vec3(0.12, 0.045, 0.032) * baseBounce)
+             + uLightColor * spec * (0.16 + uMetallic * 0.96)
+             + rimCol * fresnel * (0.28 + 0.12 * upFactor)
              + uEmissive;
 
     // Dynamic muzzle flash & explosion lighting on gothic pillars, arches, and obelisks
@@ -600,10 +613,11 @@ void main() {
     float inkCrevice = smoothstep(0.46, 0.14, dn) * (1.0 - ndl * 0.55) * (1.0 - ndv * 0.35);
     vec3 specTint = mix(vec3(0.68, 0.66, 0.62), vec3(0.95, 0.24, 0.20), clotMask * 0.82);
 
-    vec3 col = rusted * (hemiAmb + 1.04 * ndl) * (1.0 - inkCrevice * 0.72)
-             + specTint * specSharp * (0.42 + clotMask * 0.44)
+    vec3 col = rusted * (hemiAmb + 1.06 * ndl) * (1.0 - inkCrevice * 0.72)
+             + specTint * specSharp * (0.44 + clotMask * 0.44)
              + vec3(0.28, 0.20, 0.18) * specBroad * 0.10
-             + uRimColor * rim * 0.38;
+             + mix(vec3(0.32, 0.22, 0.28), vec3(0.46, 0.56, 0.68), upFactor) * rim * 0.34
+             + uRimColor * rim * 0.44;
 
     // Faint pulsing sickly vein/sores
     float sorePulse = 0.5 + 0.5 * sin(uTime * 3.8 + uPulsePhase + dn * 6.5);
@@ -628,15 +642,15 @@ void main() {
         }
     }
 
-    // Restrained dead-slit eyes (narrow horizontal slit instead of bright orb, flaring on telegraph)
-    float eyeY = 1.0 - smoothstep(0.0, 0.18, abs(vLocalPos.y - 0.58));
-    float eyeFwd = smoothstep(0.22, 0.68, vLocalPos.z + 0.18);
+    // Restrained dead-slit eyes (tight horizontal slit instead of bright orb, flaring on telegraph)
+    float eyeY = 1.0 - smoothstep(0.0, 0.115, abs(vLocalPos.y - 0.58));
+    float eyeFwd = smoothstep(0.28, 0.68, vLocalPos.z + 0.18);
     float coreSpot = eyeY * eyeFwd;
-    float innerCore = coreSpot * smoothstep(0.05, 0.25, abs(vLocalPos.x));
+    float innerCore = coreSpot * smoothstep(0.06, 0.24, abs(vLocalPos.x));
     float tg = clamp(uTelegraph, 0.0, 1.0);
     float tgRamp = tg * tg;
-    col += uRimColor * coreSpot * (0.20 + 0.85 * tg);
-    col += vec3(1.95, 0.34, 0.14) * innerCore * (0.28 + tgRamp * 1.45);
+    col += uRimColor * coreSpot * (0.22 + 0.78 * tg);
+    col += vec3(1.65, 0.30, 0.12) * innerCore * (0.26 + tgRamp * 1.32);
 
     // Deep blood-red wounds opening as HP drops
     float dmg = 1.0 - clamp(uHpRatio, 0.0, 1.0);
@@ -783,10 +797,10 @@ void main() {
     float metalF = clamp(0.76 + uSkinMetal, 0.25, 1.28);
     float specSharp = pow(max(dot(N, H), 0.0001), mix(52.0, 102.0, clamp(metalF, 0.0, 1.0)));
     float specBroad = pow(max(dot(N, H), 0.0001), 18.0);
-    vec3 col = steel * (0.19 + ndl * 1.15 + ndlFill * 0.34)
-             + mix(vec3(0.84, 0.80, 0.76), vec3(1.08, 0.74, 0.36), brassMask) * specSharp * (0.76 * metalF) * (1.0 - carvedMask * 0.80)
-             + vec3(0.35, 0.32, 0.30) * specBroad * 0.11
-             + mix(vec3(0.30, 0.24, 0.24), accentCol, 0.22) * rim * 0.24;
+    vec3 col = steel * (0.20 + ndl * 1.16 + ndlFill * 0.38)
+             + mix(vec3(0.82, 0.84, 0.88), vec3(1.06, 0.72, 0.34), brassMask) * specSharp * (0.80 * metalF) * (1.0 - carvedMask * 0.80)
+             + vec3(0.32, 0.36, 0.42) * specBroad * 0.12
+             + mix(vec3(0.28, 0.34, 0.42), accentCol, 0.24) * rim * 0.28;
 
     // Controlled muzzle bounce (kept strictly under bloom washout threshold)
     float flashClamp = min(uFlashStrength, 0.85);
@@ -916,8 +930,8 @@ vec3 safeHdr(vec3 c) {
 
 vec3 prefilter(vec3 c) {
     float br = max(c.r, max(c.g, c.b));
-    // Higher threshold keeps stone, bone, iron, and armor crisp without pastel bloom washout
-    float thr = max(1.05, uThreshold - uFireBoost * 0.16);
+    // Elevated threshold keeps stone, bone, iron, and armor crisp without white flare discs
+    float thr = max(1.18, uThreshold - uFireBoost * 0.12);
     float knee = max(0.08, thr * uKnee);
     float soft = clamp(br - thr + knee, 0.0, 2.0 * knee);
     soft = (soft * soft) / max(0.0001, 4.0 * knee);
@@ -1244,11 +1258,16 @@ vec3 sampleSceneFxaa(vec2 uv) {
     vec3 cS = texture(uScene, uv - vec2(0.0, uTexelSize.y)).rgb;
     vec3 cE = texture(uScene, uv + vec2(uTexelSize.x, 0.0)).rgb;
     vec3 cW = texture(uScene, uv - vec2(uTexelSize.x, 0.0)).rgb;
-    float lM = dot(cM, vec3(0.299, 0.587, 0.114));
-    float lMax = max(lM, max(max(dot(cN, vec3(0.3)), dot(cS, vec3(0.3))), max(dot(cE, vec3(0.3)), dot(cW, vec3(0.3)))));
-    float lMin = min(lM, min(min(dot(cN, vec3(0.3)), dot(cS, vec3(0.3))), min(dot(cE, vec3(0.3)), dot(cW, vec3(0.3)))));
-    if (lMax - lMin < 0.09) return cM;
-    return (cM * 0.48 + (cN + cS + cE + cW) * 0.13);
+    const vec3 LUMA_W = vec3(0.299, 0.587, 0.114);
+    float lM = dot(cM, LUMA_W);
+    float lN = dot(cN, LUMA_W);
+    float lS = dot(cS, LUMA_W);
+    float lE = dot(cE, LUMA_W);
+    float lW = dot(cW, LUMA_W);
+    float lMax = max(lM, max(max(lN, lS), max(lE, lW)));
+    float lMin = min(lM, min(min(lN, lS), min(lE, lW)));
+    if (lMax - lMin < 0.085) return cM;
+    return (cM * 0.50 + (cN + cS + cE + cW) * 0.125);
 }
 
 void main() {
@@ -1301,11 +1320,11 @@ void main() {
             bloom = texture(uBloom, vUv).rgb;
         }
 
-        // Subtle horizontal cosmic anamorphic flare across high-intensity strikes & shots
-        float streakImp = impStr * exp(-abs(impDelta.y) * 19.0) * exp(-abs(impDelta.x) * 2.4);
-        float streakMuz = fireStr * exp(-abs(muzDelta.y) * 24.0) * exp(-abs(muzDelta.x) * 3.1);
-        bloom += uImpactColor * (impStr * 0.065 * exp(-impDist * 4.2) + streakImp * 0.14);
-        bloom += uFireColor * (fireStr * 0.045 * exp(-muzDist * 4.8) + streakMuz * 0.09);
+        // Restrained horizontal cosmic anamorphic flare (no blinding white discs)
+        float streakImp = impStr * exp(-abs(impDelta.y) * 22.0) * exp(-abs(impDelta.x) * 2.8);
+        float streakMuz = fireStr * exp(-abs(muzDelta.y) * 26.0) * exp(-abs(muzDelta.x) * 3.5);
+        bloom += uImpactColor * (impStr * 0.048 * exp(-impDist * 4.6) + streakImp * 0.10);
+        bloom += uFireColor * (fireStr * 0.036 * exp(-muzDist * 5.2) + streakMuz * 0.065);
 
         col += bloom * uBloomStrength;
     }
@@ -1322,11 +1341,11 @@ void main() {
     }
 
     float postLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    vec3 shadowTint = vec3(0.90, 0.95, 1.04); // cold ash-slate shadows
-    vec3 highTint = vec3(1.03, 0.98, 0.92);   // weathered bone highlights
-    col *= mix(shadowTint, highTint, smoothstep(0.10, 0.70, postLuma));
-    // Slight desaturation keeps rust, dried blood & bone grounded instead of neon cartoon
-    float satMult = 0.88 + uSpeedPulse * 0.10 + max(uParryFlash, uPerfectDash) * 0.16;
+    vec3 shadowTint = vec3(0.89, 0.91, 1.07); // cool patina & deep violet-slate shadows
+    vec3 highTint = vec3(1.05, 0.97, 0.89);   // weathered bone & warm ember highlights
+    col *= mix(shadowTint, highTint, smoothstep(0.08, 0.72, postLuma));
+    // Subtle rich saturation preserves oxidized copper, arterial blood & deep violet stone
+    float satMult = 0.93 + uSpeedPulse * 0.09 + max(uParryFlash, uPerfectDash) * 0.14;
     col = clamp(mix(vec3(postLuma), col, satMult), 0.0, 1.0);
 
     // Stronger peripheral desaturation & blood/madness pulse

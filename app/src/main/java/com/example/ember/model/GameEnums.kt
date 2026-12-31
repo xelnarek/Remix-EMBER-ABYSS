@@ -151,16 +151,74 @@ enum class WeaponDef(
         0.29f, 48f, 49f, 1, 0.012f,
         "Żniwo Zaćmienia", "3 szerokie półksiężyce przebijające i piętnujące hordę", 4.7f, 0xFFC77DFF
     ),
-    AETHER_COMPASS(
-        10, "Kompas Eteru", "Runiczny kompas: +30% obrażeń w powietrzu",
-        0.18f, 31f, 48f, 1, 0.012f,
-        "Trzy Kierunki", "Trzy zbiegające się odłamki eteru (1.65× obrażeń)", 4.8f, 0xFF78DCCC
+    IMPALE_REPEATER(
+        10, "Palownik Katedry", "Ciężkie żelazne harpuny łamiące pancerz",
+        0.25f, 44f, 62f, 1, 0.006f,
+        "Salwa Kotwic", "5 ciężkich harpunów przebijających i wywołujących Przełamanie tarcz", 5.1f, 0xFFE07A5F
     ),
-    FROST_HOURGLASS(
-        11, "Klepsydra Szronu", "Kryształy mrozu spowalniają na 1.8 s",
-        0.34f, 42f, 36f, 1, 0.015f,
-        "Strefa Zimy", "Strefa mrozu w punkcie celowania; promień 5.5 i spowolnienie 3.2 s", 5.6f, 0xFF91C9FF
+    RIME_CONDUIT(
+        11, "Relikwiarz Mrozu", "Kryształowe odłamki mrożące hordę",
+        0.16f, 28f, 48f, 1, 0.015f,
+        "Lodowa Lawina", "Mrożący wybuch i wieniec 10 odłamków lodu wokół celu", 5.3f, 0xFF72EFDD
+    ),
+    PRISM_SPLITTER(
+        12, "Rozszczepiacz Zaćmienia", "Pryzmatyczne kule odbijające się od kolumn",
+        0.145f, 24f, 46f, 1, 0.012f,
+        "Wiązka Pryzmatu", "7 rykoszetujących kul piętnujących cele po drodze", 4.8f, 0xFFFFD166
+    ),
+    PENANCE_RIPPER(
+        13, "Piła Pokutna", "Wirujące zębate ostrza tnące całe szeregi",
+        0.30f, 38f, 41f, 1, 0.014f,
+        "Wicher Ostrzy", "5 odbijających się krwawych pił przebijających i krwawiących wrogów", 5.0f, 0xFFF72585
     );
+
+    val visualKind: Int
+        get() = when (this) {
+            VOID_LANCE, STORM_GLAIVE -> 2
+            PENANCE_RIPPER -> 3
+            BLOOD_MORTAR, ASH_CENSER -> 4
+            IMPALE_REPEATER -> 5
+            RIME_CONDUIT -> 6
+            PRISM_SPLITTER, BASTION_STAFF -> 7
+            BELL_CANTOR -> 8
+            ECLIPSE_SCYTHE -> 1
+            else -> 0
+        }
+
+    val hitStyle: Int
+        get() = when (this) {
+            BLOOD_MORTAR, PENANCE_RIPPER -> 1
+            RIME_CONDUIT -> 2
+            VOID_LANCE, STORM_GLAIVE, BASTION_STAFF -> 3
+            ECLIPSE_SCYTHE, BELL_CANTOR -> 4
+            IMPALE_REPEATER, SAWED_REAPER -> 5
+            SUNBURST_CARBINE, PRISM_SPLITTER -> 6
+            else -> 0
+        }
+
+    val projectileStyleLabel: String
+        get() = when (visualKind) {
+            1 -> "Sierp Próżni"
+            2 -> "Iglica / Grot"
+            3 -> "Zębata Piła"
+            4 -> "Pocisk Wybuchowy"
+            5 -> "Żelazny Harpun"
+            6 -> "Kryształ Mrozu"
+            7 -> "Sfera Pryzmatu"
+            8 -> "Pierścień Echa"
+            else -> "Bełt Żaru"
+        }
+
+    val hitStyleLabel: String
+        get() = when (hitStyle) {
+            1 -> "Krwawy Rozbryzg"
+            2 -> "Odłamki Lodu"
+            3 -> "Łuk Błyskawic"
+            4 -> "Fala Pustki"
+            5 -> "Iskry Stali (Przełamanie)"
+            6 -> "Rozbłysk Pryzmatu"
+            else -> "Detonacja Żaru"
+        }
 
     companion object {
         fun byId(id: Int): WeaponDef = entries.firstOrNull { it.id == id } ?: RELIC_RIFLE
@@ -398,6 +456,51 @@ enum class EnemyKind(
         "BYT NAJWYŻSZY · KLUCZNIK CZARNEJ GWIAZDY",
         "„Za jego plecami nie ma już powrotu do światła — jest tylko brama, która nigdy się nie zamyka.”",
         "Pierwotny tytan powołany do strzeżenia wrót między wymiarami. W II fazie otwiera bezpośredni wyłom w próżni."
+    ),
+    CINDER_MITE(
+        18, "Iskrownik Żaru", "Drobny Rój Zapalny",
+        28f, 0.56f, 7.9f, false, false,
+        "Malutki, błyskawiczny żuk z rozżarzonego popiołu. Pędzi zygzakiem w roju i pęka ogniem tuż przy ofierze lub po śmierci.",
+        "Zdejmuj z dystansu seriami lub mroź Relikwiarzem Mrozu, by zdusić wybuch iskier.",
+        "KLASYFIKACJA XIV · ISKRA ROZSYPANA",
+        "„Kiedy posadzka zaczyna trzaskać pod butami, to nie pęka kamień — budzą się iskrowniki.”",
+        "Najmniejsze z wynaturzeń nawy, wylęgające się ze skamieniałych węgielków kadzidła. Ich drobne pancerzyki mieszczą zaskakująco niestabilny żar."
+    ),
+    ASH_MARKSMAN(
+        19, "Strzelec Popiołu", "Dalekosiężny Snajper Nawy",
+        92f, 0.78f, 3.2f, false, false,
+        "Wysoki, kościsty strzelec utrzymujący duży dystans. Po długim czerwonym telegrafie posyła błyskawiczną igłę przebijającą.",
+        "Zryw w bok tuż przed końcem linii celowania lub natychmiastowe Przełamanie celowania trafieniem.",
+        "KLASYFIKACJA XV · IGŁA Z WIEŻY",
+        "„Nie słyszysz cięciwy. Słyszysz jedynie gwizd kości przecinającej powietrze na pół.”",
+        "Dawni kusznicy dzwonnicy Katedry, zrośnięci ze swoimi długimi kościanymi lufami. Nawet bez oczu potrafią namierzyć puls pielgrzyma z drugiego końca sali."
+    ),
+    IRON_PHALANX(
+        20, "Tarczownik Katedry", "Opancerzony Bastion Progu",
+        290f, 1.62f, 2.6f, false, false,
+        "Szeroki, ciężki strażnik niosący ogromną żelazną pawęż. Tłumi ataki od frontu (55%) i szarżuje z falą uderzeniową.",
+        "Oflankuj, uderz Palownikiem Katedry lub użyj Alt-Ognia / Dzwonu, aby wywołać PRZEŁAMANIE tarczy!",
+        "KLASYFIKACJA XVI · ŻELAZNA ŚCIANA",
+        "„Jego pawęż pamięta setki bełtów, ale nie przetrwa uderzenia kotwicy ani głosu Dzwonu.”",
+        "Ciężkozbrojni gwardziści progu, wtopieni w swoje spiżowe pawęże. Dopóki stoją twarzą do napastnika, zwykły żar odbija się od nich gęstą chmurą iskier."
+    ),
+    PLAGUE_CENSER(
+        21, "Dzwonnik Zarazy", "Alchemik Krwawej Mgły",
+        155f, 1.24f, 3.1f, false, false,
+        "Lewitujący kapłan-alchemik ciskający po łuku paraboli kolby krwawej zarazy, które rozlewają żrące strefy na podłodze.",
+        "Omijaj krwawe kałuże na posadzce i przerywaj rzut kolb serią krytów.",
+        "KLASYFIKACJA XVII · TRUCICIEL KRYPT",
+        "„Kadzidło w jego klatce nie pachnie mirrą — dymi gotowaną krwią i siarką.”",
+        "Wygnańcy krypt alchemicznych, którzy noszą własne organy w miedzianych trybularzach. Każdy ich rzut zatruwa płytę areny na kilka cennych sekund."
+    ),
+    EXECUTIONER(
+        22, "Kat Zaćmienia", "Mini-Boss · Egzekutor Nawy",
+        610f, 1.72f, 4.25f, true, false,
+        "Kolosalny oprawca z bliźniaczymi kosami. Doskakuje znad posadzki i ciska wielkie wirujące bumerangi półksiężyca, które wracają po łuku.",
+        "Uważaj na powracające sierpy po uniku! Używaj Przełamania podczas jego zamachu, by zyskać czas.",
+        "CZEMPION PROGU · OPRAWCA ZMIERZCHU",
+        "„Pierwszy świst ostrza ostrzega. Drugi wraca zza twoich pleców.”",
+        "Wykonawca najcięższych wyroków sprzed Zaćmienia, obdarzony żelaznymi łańcuchami i zakrzywionymi piłami, które tną powietrze dwukrotnie przy jednym rzucie."
     );
 
     val categoryLabel: String
@@ -407,11 +510,46 @@ enum class EnemyKind(
             else -> "ZWYKŁY"
         }
 
+    val sizeClassLabel: String
+        get() = when {
+            isBoss || radius >= 1.7f -> "KOLOS"
+            radius >= 1.24f -> "DUŻY"
+            radius <= 0.78f -> "MAŁY"
+            else -> "ŚREDNI"
+        }
+
+    val attackFormLabel: String
+        get() = when (this) {
+            SQUID -> "Salwa pocisków"
+            SPIDER -> "Szybka szarża"
+            ORACLE -> "Krąg ognia"
+            CULTIST -> "Potrójne sigile"
+            WRAITH -> "Teleport + cięcie"
+            JUGGERNAUT -> "Fala sejsmiczna"
+            LEECH -> "Rój kontaktowy"
+            SERAPH -> "Podwójny promień"
+            SENTINEL -> "Krzyżowa wieża"
+            HERALD -> "Doskok + deszcz kul"
+            MATRIARCH -> "Przywołanie + wachlarz"
+            INQUISITOR -> "Teleport + gwiazda"
+            ARCHON -> "Pierścienie + burza"
+            SAPPER -> "Wybuch samobójczy"
+            MORTAR -> "Ostrzał paraboliczny"
+            RIFTWEAVER -> "Zakrzywione igły"
+            HARPOONER -> "Hak ściągający"
+            GATEKEEPER -> "Plazma + wyłom"
+            CINDER_MITE -> "Zygzak + detonacja"
+            ASH_MARKSMAN -> "Snajperska igła"
+            IRON_PHALANX -> "Tarcza + szarża"
+            PLAGUE_CENSER -> "Kolby z trującą strefą"
+            EXECUTIONER -> "Bumerang sierpowy"
+        }
+
     val bestiaryThresholds: IntArray
         get() = when {
             isBoss -> intArrayOf(1, 3, 7)
             isMiniBoss -> intArrayOf(2, 5, 12)
-            this == CULTIST || this == JUGGERNAUT || this == SENTINEL || this == SERAPH -> intArrayOf(10, 30, 70)
+            this == CULTIST || this == JUGGERNAUT || this == SENTINEL || this == SERAPH || this == IRON_PHALANX || this == PLAGUE_CENSER -> intArrayOf(10, 30, 70)
             else -> intArrayOf(15, 45, 100)
         }
 
@@ -458,6 +596,11 @@ enum class EnemyKind(
             RIFTWEAVER -> "${prefix}+${eff * 6}% szansy na krytyk w fazie zrywu"
             HARPOONER -> "${prefix}+${eff * 5}% obr. od broni na dystans"
             GATEKEEPER -> "${prefix}+${eff * 8}% obr. w bossów, +${eff * 15} Odłamków za Gatekeepera"
+            CINDER_MITE -> "${prefix}+${eff * 6}% zasięgu detonacji Krwawych Urn"
+            ASH_MARKSMAN -> "${prefix}+${eff * 5}% obrażeń na dużym dystansie"
+            IRON_PHALANX -> "${prefix}+${eff * 15}% obrażeń od Przełamania tarcz"
+            PLAGUE_CENSER -> "${prefix}+${eff * 6}% czasu trwania spowolnienia wrogów"
+            EXECUTIONER -> "${prefix}+${eff * 7}% obr. przeciw Mini-Bossom i +${eff * 4}% mocy kryta"
         }
     }
 }
@@ -631,6 +774,26 @@ enum class Artifact(
         "„Złoty krąg pamięta sekundę, w której nie dałeś się złamać.”",
         "Fragment dawnej korony słonecznej odnaleziony pod popiołem ołtarza. Po każdym Idealnym Zrywie lub Parowaniu Dzwonem utrzymuje żar kontrataku.",
         "Nagradza agresywną grę w uniki i parowanie — zamienia obronę w serię niszczycielskich krytów."
+    ),
+    CRYO_RELIQUARY(
+        "Kryształ Wiecznego Szronu",
+        "+30% czasu spowolnienia i eksplozja sopli lodu przy Przełamaniu",
+        0xFF72EFDD,
+        "RELIKT XVII · MROŹNY",
+        "Relikwiarz Areny · Kat Zaćmienia",
+        "„Nawet ogień pod posadzką Katedry milknie, gdy dotknie go szron pustki.”",
+        "Szklany odłamek zachowany w północnej nawie. Wydłuża każde spowolnienie na wrogach i rozrzuca wachlarz lodowych igieł przy każdym Przełamaniu pancerza.",
+        "Genialny z Relikwiarzem Mrozu, Palownikiem Katedry oraz synergią Wieczna Zima."
+    ),
+    BLOOD_URN_SEAL(
+        "Pieczęć Krwawych Urn",
+        "+40% zasięgu i obr. detonacji Urn Areny oraz leczenie poczytalności",
+        0xFFE83340,
+        "RELIKT XVIII · OFIARNY",
+        "Relikwiarz Areny · Mini-Bossy",
+        "„Stare naczynia nie pękają na darmo — każde rozbicie budzi głód samej areny.”",
+        "Sygnet strażników relikwiarzy, podsycający niestabilny żar w glinianych urnach rozstawionych wokół nawy. Ich rozbicie oczyszcza umysł i podpala hordę.",
+        "Współgra ze wszystkimi broniami obszarowymi oraz synergią Alchemia Urn."
     )
 }
 
@@ -669,7 +832,7 @@ enum class LoreChapter(
         "Siedmiu Wybrańców Progu",
         "REJESTR ZBROJOWNI · ZAPIS KLAS",
         "„Każdy przyszedł z innym orężem i innym grzechem, lecz wszyscy płacą tym samym popiołem.”",
-        "W kronikach przetrwały imiona siedmiu archetypów: od Wędrowca i Kustosza Lancy przez Kantora Dzwonu aż po Pokutnika igrającego ze śmiercią na jednej tarczy. Każdy może chwycić dowolną z dziesięciu relikwiowych broni w Zbrojowni, łącząc własną pasywkę i ULT z unikalnym strzałem alternatywnym.",
+        "W kronikach przetrwały imiona siedmiu archetypów: od Wędrowca i Kustosza Lancy przez Kantora Dzwonu aż po Pokutnika igrającego ze śmiercią na jednej tarczy. Każdy może chwycić dowolną z czternastu relikwiowych broni w Zbrojowni, łącząc własną pasywkę i ULT z unikalnym strzałem alternatywnym.",
         "Eksperymentuj z zamianą broni w menu: np. Strażnik Progu z Lancą Próżni lub Pokutnik z Krwawym Moździerzem zmieniają tempo całej wyprawy.",
         0xFF2DCAD9,
         3
@@ -949,13 +1112,26 @@ enum class SynergyDef(
         "Riposta skraca CD Alt-Ognia i wzmacnia każdy kryt o +25%",
         0xFFFF9F1C
     ),
-    AETHER_ASCENSION(
-        "Wzniesienie Eteru", "Wektor Eteru", "Taniec Pustki",
-        "+20% dodatkowych obrażeń podstawowych w powietrzu", 0xFF78DCCC
+    IRON_BREAKER(
+        "Młot Przełamania",
+        "Pogromca Tarcz",
+        "Sąd Katowski",
+        "+22% obr. · Przełamanie zadaje +45% obr. AoE i odnawia +25% Alt-Ognia",
+        0xFFE07A5F
     ),
-    WINTER_JUDGMENT(
-        "Wyrok Zimy", "Echo Klepsydry", "Pieczęć Mrozu",
-        "+12% obrażeń przeciw już spowolnionym wrogom", 0xFF91C9FF
+    RIME_SHATTER(
+        "Wieczna Zima",
+        "Lodowy Oddech",
+        "Pieczęć Mrozu",
+        "+14% szansy kryta · trafienia krytyczne zamrażają i spowalniają obszarowo",
+        0xFF72EFDD
+    ),
+    URN_PYROMANCY(
+        "Alchemia Urn",
+        "Płomień Katedry",
+        "Rozbłysk Krwi",
+        "Rozbite Urny zadają 2× obr., piętnują wrogów i ładują +10% ULT",
+        0xFFE83340
     );
 
     fun matches(evolutions: Collection<String>, pacts: Collection<String>): Boolean {
@@ -1060,6 +1236,30 @@ enum class ForgedRune(
         90, WeaponDef.ECLIPSE_SCYTHE, "Żniwiarz Zaćmienia",
         "+1 przebicie i +15% obrażeń półksiężyców Kosy Zaćmienia",
         0xFFC77DFF
+    ),
+    IMPALE_ANCHOR(
+        "Runa Kotwicy Katedry", "Katalizator Palownika i Przełamania",
+        85, WeaponDef.IMPALE_REPEATER, "Młot Przełamania",
+        "+18% obr. harpunów i gwarantowane Przełamanie tarcz co 3. strzał",
+        0xFFE07A5F
+    ),
+    RIME_CRYSTAL(
+        "Runa Wiecznego Szronu", "Katalizator Relikwiarza Mrozu",
+        85, WeaponDef.RIME_CONDUIT, "Wieczna Zima",
+        "Odłamki lodu zadają +16% obr. i wyzwalają mrożący krąg przy trafieniu",
+        0xFF72EFDD
+    ),
+    PRISM_REFLECTION(
+        "Runa Odbicia Pryzmatu", "Katalizator Rozszczepiacza",
+        90, WeaponDef.PRISM_SPLITTER, "Pryzmat Odbicia",
+        "+1 odbicie od ścian/kolumn dla kul Rozszczepiacza Zaćmienia",
+        0xFFFFD166
+    ),
+    RIPPER_BLEED(
+        "Runa Krwawej Piły", "Katalizator Piły Pokutnej",
+        95, WeaponDef.PENANCE_RIPPER, "Żniwiarz Zaćmienia",
+        "+1 przebicie i szersze odbicia ostrzy Piły Pokutnej",
+        0xFFF72585
     )
 }
 
@@ -1161,8 +1361,7 @@ data class GameSettings(
     val selectedStageId: Int = 0,
     val endlessMode: Boolean = false,
     val simpleMobileControls: Boolean = false,
-    val selectedWeaponSkin: String = WeaponSkin.BLACKENED_IRON.name,
-    val momentumFlow: Boolean = true
+    val selectedWeaponSkin: String = WeaponSkin.BLACKENED_IRON.name
 ) {
     fun effectiveWeapon(): WeaponDef =
         if (selectedWeaponId in 0 until WeaponDef.entries.size) {
@@ -1578,6 +1777,25 @@ fun EnemyKind.bossIntroSpec(): BossIntroSpec? = when (this) {
         chordPitch = 1.22f,
         crestStyle = BossCrestStyle.VOID_CROZIER
     )
+    EnemyKind.EXECUTIONER -> BossIntroSpec(
+        kind = EnemyKind.EXECUTIONER,
+        title = "KAT ZAĆMIENIA",
+        classificationPrefix = "MINI-BOSS",
+        epithet = "Oprawca Nawy rzuca powracające sierpy zagłady.",
+        narratorCue = "Kat Zaćmienia zstępuje z łańcuchami. Uważaj na powracające ostrza!",
+        primaryHex = 0xFFF72585,
+        secondaryHex = 0xFFE89B3C,
+        durationSec = 2.3f,
+        camMinDist = 6.5f,
+        camMaxDist = 10.0f,
+        camLowY = 1.05f,
+        camHighY = 4.4f,
+        lookYOffset = 0.25f,
+        isMiniBoss = true,
+        roarPitch = 0.98f,
+        chordPitch = 0.92f,
+        crestStyle = BossCrestStyle.VOID_CROZIER
+    )
     else -> null
 }
 
@@ -1811,41 +2029,45 @@ val PlayerClass.roleTag: String
 val WeaponDef.rangeRating: Float
     get() = when (this) {
         WeaponDef.VOID_LANCE -> 1.0f
+        WeaponDef.IMPALE_REPEATER -> 0.96f
         WeaponDef.STORM_GLAIVE -> 0.94f
+        WeaponDef.PRISM_SPLITTER -> 0.88f
         WeaponDef.RELIC_RIFLE -> 0.84f
+        WeaponDef.RIME_CONDUIT -> 0.82f
         WeaponDef.SUNBURST_CARBINE -> 0.80f
         WeaponDef.BLOOD_MORTAR -> 0.78f
         WeaponDef.ECLIPSE_SCYTHE -> 0.74f
         WeaponDef.BASTION_STAFF -> 0.72f
+        WeaponDef.PENANCE_RIPPER -> 0.70f
         WeaponDef.BELL_CANTOR -> 0.66f
         WeaponDef.ASH_CENSER -> 0.56f
         WeaponDef.SAWED_REAPER -> 0.36f
-        WeaponDef.AETHER_COMPASS -> 0.82f
-        WeaponDef.FROST_HOURGLASS -> 0.64f
     }
 
 val WeaponDef.critRating: Float
     get() = when (this) {
         WeaponDef.VOID_LANCE -> 0.96f
+        WeaponDef.IMPALE_REPEATER -> 0.90f
         WeaponDef.ECLIPSE_SCYTHE -> 0.88f
         WeaponDef.STORM_GLAIVE -> 0.85f
+        WeaponDef.PRISM_SPLITTER -> 0.78f
         WeaponDef.BLOOD_MORTAR -> 0.76f
+        WeaponDef.PENANCE_RIPPER -> 0.74f
         WeaponDef.RELIC_RIFLE -> 0.68f
+        WeaponDef.RIME_CONDUIT -> 0.66f
         WeaponDef.SUNBURST_CARBINE -> 0.62f
         WeaponDef.BELL_CANTOR -> 0.56f
         WeaponDef.BASTION_STAFF -> 0.54f
         WeaponDef.ASH_CENSER -> 0.50f
         WeaponDef.SAWED_REAPER -> 0.48f
-        WeaponDef.AETHER_COMPASS -> 0.72f
-        WeaponDef.FROST_HOURGLASS -> 0.56f
     }
 
 val EnemyKind.materialArchetype: String
     get() = when (this) {
-        EnemyKind.SPIDER, EnemyKind.LEECH, EnemyKind.MATRIARCH -> "Kość i skrzepła krew"
-        EnemyKind.JUGGERNAUT, EnemyKind.SENTINEL, EnemyKind.MORTAR, EnemyKind.GATEKEEPER -> "Czernione żelazo i rdza"
-        EnemyKind.CULTIST, EnemyKind.INQUISITOR, EnemyKind.WRAITH, EnemyKind.HARPOONER -> "Żółta kość i popiół"
-        EnemyKind.SERAPH, EnemyKind.HERALD, EnemyKind.ORACLE, EnemyKind.ARCHON -> "Spalony mosiądz i czerń"
+        EnemyKind.SPIDER, EnemyKind.LEECH, EnemyKind.MATRIARCH, EnemyKind.PLAGUE_CENSER -> "Kość i skrzepła krew"
+        EnemyKind.JUGGERNAUT, EnemyKind.SENTINEL, EnemyKind.MORTAR, EnemyKind.GATEKEEPER, EnemyKind.IRON_PHALANX, EnemyKind.EXECUTIONER -> "Czernione żelazo i rdza"
+        EnemyKind.CULTIST, EnemyKind.INQUISITOR, EnemyKind.WRAITH, EnemyKind.HARPOONER, EnemyKind.ASH_MARKSMAN -> "Żółta kość i popiół"
+        EnemyKind.SERAPH, EnemyKind.HERALD, EnemyKind.ORACLE, EnemyKind.ARCHON, EnemyKind.CINDER_MITE -> "Spalony mosiądz i żar"
         EnemyKind.SQUID, EnemyKind.SAPPER, EnemyKind.RIFTWEAVER -> "Ciemny bazalt i żyła krwi"
     }
 
@@ -1853,8 +2075,8 @@ val EnemyKind.threatStars: Int
     get() = when {
         isBoss -> 5
         isMiniBoss -> 4
-        this == EnemyKind.JUGGERNAUT || this == EnemyKind.MORTAR || this == EnemyKind.SENTINEL || this == EnemyKind.RIFTWEAVER -> 3
-        this == EnemyKind.SPIDER || this == EnemyKind.CULTIST || this == EnemyKind.WRAITH || this == EnemyKind.SERAPH || this == EnemyKind.HARPOONER || this == EnemyKind.SAPPER -> 2
+        this == EnemyKind.JUGGERNAUT || this == EnemyKind.MORTAR || this == EnemyKind.SENTINEL || this == EnemyKind.RIFTWEAVER || this == EnemyKind.IRON_PHALANX || this == EnemyKind.PLAGUE_CENSER -> 3
+        this == EnemyKind.SPIDER || this == EnemyKind.CULTIST || this == EnemyKind.WRAITH || this == EnemyKind.SERAPH || this == EnemyKind.HARPOONER || this == EnemyKind.SAPPER || this == EnemyKind.ASH_MARKSMAN -> 2
         else -> 1
     }
 

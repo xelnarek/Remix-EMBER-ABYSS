@@ -24,7 +24,7 @@ class ProfileStore(private val context: Context) {
     private val backupFile = File(context.filesDir, "ember_profile_prev.json")
     private val tmpFile = File(context.filesDir, "ember_profile.tmp")
 
-    fun loadOrDetect(): UserProfile {
+    fun loadOrDetect(persistIfNew: Boolean = true): UserProfile {
         if (!profileFile.exists()) {
             val detected = detectHardwarePreset()
             val fresh = UserProfile(
@@ -37,11 +37,13 @@ class ProfileStore(private val context: Context) {
                     fpsCap = FpsCap.FPS_120,
                     filmGrainEnabled = true,
                     chromaticAberrationEnabled = true,
-                    motionBlurEnabled = true,
+                    motionBlurEnabled = false,
                     dofEnabled = true
                 )
             )
-            save(fresh, keepBackup = false)
+            if (persistIfNew) {
+                save(fresh, keepBackup = false)
+            }
             return fresh
         }
         return runCatching {

@@ -92,7 +92,7 @@ class CampaignAndArenaTest {
         assertFalse(initial.settings.autoResolution)
         assertTrue(initial.settings.hdrEnabled)
         assertEquals(FpsCap.FPS_120, initial.settings.fpsCap)
-        assertTrue(initial.settings.motionBlurEnabled)
+        assertFalse(initial.settings.motionBlurEnabled)
         assertTrue(initial.settings.dofEnabled)
 
         val modified = initial.copy(

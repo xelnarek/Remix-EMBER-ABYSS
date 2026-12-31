@@ -68,6 +68,7 @@ class GameSimulation(
         const val MAX_PHANTOMS = 6
         const val MAX_BLOOD_SPLATTERS = 18
         const val MAX_TOTEMS = 4
+        const val MAX_URNS = 6
         const val MAX_PROJ = 240
         const val MAX_GEMS = 160
         const val MAX_RELICS = 3
@@ -102,7 +103,6 @@ class GameSimulation(
     var px = 0f
     var py = 0f
     var pz = 11f
-    private val flowVelocity = FloatArray(2)
     var vx = 0f
     var vy = 0f
     var vz = 0f
@@ -152,6 +152,15 @@ class GameSimulation(
     val totemHp = FloatArray(MAX_TOTEMS)
     val totemMaxHp = FloatArray(MAX_TOTEMS)
     val totemHitFlash = FloatArray(MAX_TOTEMS)
+
+    // Destructible Volatile Blood Urns (explode on shot for AoE damage + sanity/vitality orbs)
+    val urnActive = BooleanArray(MAX_URNS)
+    val urnX = FloatArray(MAX_URNS)
+    val urnY = FloatArray(MAX_URNS)
+    val urnZ = FloatArray(MAX_URNS)
+    val urnHp = FloatArray(MAX_URNS)
+    val urnMaxHp = FloatArray(MAX_URNS)
+    val urnHitFlash = FloatArray(MAX_URNS)
 
     // Campaign Acts & Stages progression state
     var activeStage: CampaignStage = CampaignStage.ACT1_NAVE
@@ -322,10 +331,11 @@ class GameSimulation(
     private var synAshReliquary = false
     private var synEclipseReaper = false
     private var synSolarRiposte = false
-    private var aetherVectorPerk = false
-    private var hourglassEchoPerk = false
-    private var synAetherAscension = false
-    private var synWinterJudgment = false
+    private var shieldBreakerPerk = false
+    private var frostBreathPerk = false
+    private var synIronBreaker = false
+    private var synRimeShatter = false
+    private var synUrnPyromancy = false
     private var inNovaBurst = false
     private var inShatterBurst = false
     private var counterWindowTimer = 0f
@@ -463,7 +473,6 @@ class GameSimulation(
     val pFriendly = BooleanArray(MAX_PROJ)
     val pHoming = BooleanArray(MAX_PROJ)
     val pExplosive = FloatArray(MAX_PROJ)
-    private val pSlowSeconds = FloatArray(MAX_PROJ)
     val pX = FloatArray(MAX_PROJ)
     val pY = FloatArray(MAX_PROJ)
     val pZ = FloatArray(MAX_PROJ)
@@ -478,6 +487,12 @@ class GameSimulation(
     val pColorG = FloatArray(MAX_PROJ)
     val pColorB = FloatArray(MAX_PROJ)
     val pLastHit = IntArray(MAX_PROJ)
+    val pVisualKind = IntArray(MAX_PROJ)
+    val pHitStyle = IntArray(MAX_PROJ)
+    val pGravity = FloatArray(MAX_PROJ)
+    val pBounce = IntArray(MAX_PROJ)
+    val pBoomerang = FloatArray(MAX_PROJ)
+    val pHazardType = IntArray(MAX_PROJ)
 
     // XP Gems pool (gValue == 99 denotes Crimson Blood Vitality Orb!)
     val gActive = BooleanArray(MAX_GEMS)
@@ -534,7 +549,8 @@ class GameSimulation(
     val ptR = FloatArray(MAX_PARTICLES)
     val ptG = FloatArray(MAX_PARTICLES)
     val ptB = FloatArray(MAX_PARTICLES)
-    // 0 = spark/ember, 1 = dried blood droplet, 2 = pale bone shard, 3 = rusted iron flake, 4 = dark ash puff
+    // 0 = spark/ember, 1 = blood droplet, 2 = bone shard, 3 = iron flake, 4 = ash puff,
+    // 5 = ice crystal splinter, 6 = lightning/void streak, 7 = expanding impact ring
     val ptKind = ByteArray(MAX_PARTICLES)
     private var ptCursor = 0
 
@@ -823,10 +839,11 @@ class GameSimulation(
         synAshReliquary = false
         synEclipseReaper = false
         synSolarRiposte = false
-        aetherVectorPerk = false
-        hourglassEchoPerk = false
-        synAetherAscension = false
-        synWinterJudgment = false
+        shieldBreakerPerk = false
+        frostBreathPerk = false
+        synIronBreaker = false
+        synRimeShatter = false
+        synUrnPyromancy = false
         inNovaBurst = false
         inShatterBurst = false
         counterWindowTimer = 0f
@@ -859,6 +876,22 @@ class GameSimulation(
             pierceCount += 1
             dmgMult *= 1.15f
         }
+        if (wep == WeaponDef.IMPALE_REPEATER && hasForgedRune(ForgedRune.IMPALE_ANCHOR)) {
+            dmgMult *= 1.18f
+            pierceCount += 1
+        }
+        if (wep == WeaponDef.RIME_CONDUIT && hasForgedRune(ForgedRune.RIME_CRYSTAL)) {
+            dmgMult *= 1.16f
+            slowOnHit = true
+        }
+        if (wep == WeaponDef.PRISM_SPLITTER && hasForgedRune(ForgedRune.PRISM_REFLECTION)) {
+            ricochetPerk = true
+            critChance = min(0.85f, critChance + 0.08f)
+        }
+        if (wep == WeaponDef.PENANCE_RIPPER && hasForgedRune(ForgedRune.RIPPER_BLEED)) {
+            pierceCount += 1
+            dmgMult *= 1.14f
+        }
         contractsCompleted = 0
         contractShardsBonus = 0
         rollWaveContract(wave = 1)
@@ -889,6 +922,7 @@ class GameSimulation(
         input.altFirePressed = false
 
         seedAmbientAsh()
+        spawnArenaUrns(resetAll = true)
         if (!stageEndless && activeStage.totemCount > 0) {
             spawnStageTotems(activeStage.totemCount)
         }
@@ -920,8 +954,6 @@ class GameSimulation(
             if (art != null) grantArtifact(art)
         } else {
             when (option.id) {
-                "evo_aether_vector" -> { if (!aetherVectorPerk) activeEvolutions.add("Wektor Eteru"); aetherVectorPerk = true }
-                "evo_hourglass_echo" -> { if (!hourglassEchoPerk) activeEvolutions.add("Echo Klepsydry"); hourglassEchoPerk = true }
                 "evo_lance" -> { pierceCount += 2; dmgMult *= 1.18f; activeEvolutions.add("Lanca") }
                 "evo_sickle" -> { slowOnHit = true; fireRateMult *= 1.12f; activeEvolutions.add("Sierp") }
                 "evo_star" -> { markOnHit = true; gemMagnetBonus += 5f; activeEvolutions.add("Gwiazda") }
@@ -962,6 +994,8 @@ class GameSimulation(
                 "evo_storm_stride" -> { moveMult *= 1.10f; dashCooldownBase *= 0.88f; chainSpark = true; activeEvolutions.add("Krok Burzy") }
                 "evo_ember_brand" -> { markOnHit = true; dmgMult *= 1.12f; activeEvolutions.add("Żelazne Piętno") }
                 "evo_bell_shatter" -> { bellCooldownSec = max(4.2f, bellCooldownSec - 1.6f); shatterCorePerk = true; activeEvolutions.add("Pęknięcie Spiżu") }
+                "evo_shield_breaker" -> { shieldBreakerPerk = true; dmgMult *= 1.10f; activeEvolutions.add("Pogromca Tarcz") }
+                "evo_frost_breath" -> { frostBreathPerk = true; slowOnHit = true; critChance = min(0.85f, critChance + 0.10f); activeEvolutions.add("Lodowy Oddech") }
                 "pact_blood" -> { bloodPact = true; dmgMult *= 1.48f; maxShield = max(1f, maxShield - 1f); shield = min(shield, maxShield); activePacts.add("Pakt Krwi") }
                 "pact_whisper" -> { whisperPact = true; moveMult *= 1.22f; ultCharge = min(1f, ultCharge + 0.45f); activePacts.add("Pakt Szeptu") }
                 "pact_shadow" -> { shadowPact = true; fireRateMult *= 1.32f; gemMagnetBonus += 7f; activePacts.add("Pakt Cienia") }
@@ -1011,6 +1045,8 @@ class GameSimulation(
             Artifact.THUNDER_RELIQUARY -> { chainSpark = true }
             Artifact.ABYSS_THORN -> { markOnHit = true }
             Artifact.SUN_DIADEM -> { goldenRipostePerk = true }
+            Artifact.CRYO_RELIQUARY -> { slowOnHit = true; frostSealPerk = true }
+            Artifact.BLOOD_URN_SEAL -> { dmgMult *= 1.08f }
             else -> Unit
         }
         narrate("Artefakt przebudzony: ${art.title}.", urgent = false)
@@ -1100,11 +1136,21 @@ class GameSimulation(
                     synEclipseReaper = true
                     dmgMult *= 1.20f
                 }
-                SynergyDef.AETHER_ASCENSION -> { synAetherAscension = true }
-                SynergyDef.WINTER_JUDGMENT -> { synWinterJudgment = true }
                 SynergyDef.SOLAR_RIPOSTE -> {
                     synSolarRiposte = true
                     critBonusMult += 0.25f
+                }
+                SynergyDef.IRON_BREAKER -> {
+                    synIronBreaker = true
+                    dmgMult *= 1.22f
+                }
+                SynergyDef.RIME_SHATTER -> {
+                    synRimeShatter = true
+                    slowOnHit = true
+                    critChance = min(0.85f, critChance + 0.14f)
+                }
+                SynergyDef.URN_PYROMANCY -> {
+                    synUrnPyromancy = true
                 }
             }
             showSubtitle("SYNERGIA: ${syn.title.uppercase()}", 2.6f)
@@ -1328,6 +1374,7 @@ class GameSimulation(
             showSubtitle("FALA $wave$mutNote", 2.2f)
             audio.playCathedralVoice()
             rollWaveContract(wave = wave)
+            spawnArenaUrns(resetAll = false)
             spawnWaveOpening()
 
             // Spawn Main Boss every 3rd wave (alternating Archon and Gatekeeper)
@@ -1469,12 +1516,6 @@ class GameSimulation(
             dashTimer -= dt
             vx = dashDirX * 24f
             vz = dashDirZ * 24f
-        } else if (settings.momentumFlow && !grounded) {
-            flowVelocity[0] = vx
-            flowVelocity[1] = vz
-            MomentumFlow.accelerate(flowVelocity, normWishX, normWishZ, speed, dt)
-            vx = flowVelocity[0]
-            vz = flowVelocity[1]
         } else {
             val accel = if (grounded) 15f else 7.5f
             vx += (normWishX * speed - vx) * min(1f, accel * dt)
@@ -1709,6 +1750,8 @@ class GameSimulation(
 
         updateEnemies(dt)
         updateProjectiles(dt)
+        updateHazards(dt)
+        updateUrns(dt)
         updateGems(dt)
         updateRelics(dt)
         updateTotemsAndCampaign(dt)
@@ -1868,15 +1911,17 @@ class GameSimulation(
             WeaponDef.BLOOD_MORTAR -> 0.94f
             WeaponDef.ECLIPSE_SCYTHE -> 0.92f
             WeaponDef.SAWED_REAPER -> 0.90f
+            WeaponDef.PENANCE_RIPPER -> 0.86f
+            WeaponDef.IMPALE_REPEATER -> 0.84f
             WeaponDef.VOID_LANCE -> 0.78f
             WeaponDef.STORM_GLAIVE -> 0.72f
             WeaponDef.BELL_CANTOR -> 0.66f
             WeaponDef.ASH_CENSER -> 0.62f
             WeaponDef.BASTION_STAFF -> 0.60f
+            WeaponDef.RIME_CONDUIT -> 0.56f
+            WeaponDef.PRISM_SPLITTER -> 0.54f
             WeaponDef.SUNBURST_CARBINE -> 0.52f
             WeaponDef.RELIC_RIFLE -> 0.48f
-            WeaponDef.AETHER_COMPASS -> 0.50f
-            WeaponDef.FROST_HOURGLASS -> 0.78f
         }
         val kickScale = if (settings.reducedShake) 0.32f else 1.0f
         weaponRecoil = (0.70f + fireWeight * 0.72f).coerceAtMost(1.42f)
@@ -1884,8 +1929,8 @@ class GameSimulation(
         weaponBoltSlide = 1f
         weaponChamberGlow = 1f
         val pitchKick = when (wep) {
-            WeaponDef.SAWED_REAPER, WeaponDef.BLOOD_MORTAR, WeaponDef.ECLIPSE_SCYTHE -> 0.026f
-            WeaponDef.VOID_LANCE, WeaponDef.STORM_GLAIVE, WeaponDef.BELL_CANTOR -> 0.019f
+            WeaponDef.SAWED_REAPER, WeaponDef.BLOOD_MORTAR, WeaponDef.ECLIPSE_SCYTHE, WeaponDef.PENANCE_RIPPER -> 0.026f
+            WeaponDef.VOID_LANCE, WeaponDef.IMPALE_REPEATER, WeaponDef.STORM_GLAIVE, WeaponDef.BELL_CANTOR -> 0.019f
             else -> 0.013f
         }
         val rollKickSign = if (shotCounter % 2 == 0) 1f else -1f
@@ -1905,12 +1950,7 @@ class GameSimulation(
         val rZ = -sin(yaw)
 
         val wepOverdriveDmg = 1f + (runWeaponLevel - 1) * 0.08f
-        val airBonus = if (!grounded) {
-            (if (wep == WeaponDef.AETHER_COMPASS) 1.30f else 1f) *
-                (if (aetherVectorPerk) 1.15f else 1f) *
-                (if (synAetherAscension) 1.20f else 1f)
-        } else 1f
-        val dmg = wep.damage * effectiveDamageMult() * wepOverdriveDmg * airBonus * (1f + bloodEmber * 0.25f) * (if (ultActiveTimer > 0f) 1.38f else 1f)
+        val dmg = wep.damage * effectiveDamageMult() * wepOverdriveDmg * (1f + bloodEmber * 0.25f) * (if (ultActiveTimer > 0f) 1.38f else 1f)
         val pellets = (if (ultActiveTimer > 0f) wep.pelletCount + 1 else wep.pelletCount) + (if (twinBolts) 1 else 0)
         // Spawn projectiles from the right-lower weapon barrel converging dynamically onto the crosshair ray hit
         val aimDist = computeAimDistance(camX, camY, camZ, fwdX, fwdY, fwdZ)
@@ -1930,15 +1970,23 @@ class GameSimulation(
         shotCounter++
         val baseRadius = when (wep) {
             WeaponDef.ECLIPSE_SCYTHE -> 0.48f
-            WeaponDef.ASH_CENSER -> 0.34f
-            WeaponDef.FROST_HOURGLASS -> 0.36f
+            WeaponDef.PENANCE_RIPPER -> 0.44f
             WeaponDef.BLOOD_MORTAR -> 0.36f
+            WeaponDef.ASH_CENSER, WeaponDef.IMPALE_REPEATER -> 0.34f
+            WeaponDef.PRISM_SPLITTER, WeaponDef.RIME_CONDUIT -> 0.31f
             else -> 0.28f
         }
         val extraPierce = when (wep) {
+            WeaponDef.IMPALE_REPEATER, WeaponDef.PENANCE_RIPPER -> 2
             WeaponDef.STORM_GLAIVE, WeaponDef.ECLIPSE_SCYTHE -> 1
             else -> 0
         }
+        val baseBounce = when (wep) {
+            WeaponDef.PRISM_SPLITTER -> 2 + (if (hasForgedRune(ForgedRune.PRISM_REFLECTION)) 1 else 0)
+            WeaponDef.PENANCE_RIPPER -> 1
+            else -> 0
+        }
+        val runeGrav = if (wep == WeaponDef.BLOOD_MORTAR) 2.2f else 0f
         for (i in 0 until pellets) {
             val spreadScale = if (twinBolts && pellets > 1) wep.spread + 0.025f else wep.spread
             val spX = (randFloat() - 0.5f) * spreadScale * 2f
@@ -1958,11 +2006,18 @@ class GameSimulation(
                 dmg = dmg,
                 pierce = pierceCount + extraPierce,
                 radius = baseRadius,
-                life = if (wep == WeaponDef.ASH_CENSER) 1.15f else 1.6f,
+                life = when (wep) {
+                    WeaponDef.ASH_CENSER -> 1.15f
+                    WeaponDef.PRISM_SPLITTER, WeaponDef.PENANCE_RIPPER -> 2.1f
+                    else -> 1.6f
+                },
                 cr = 1.45f * lastFlashR,
                 cg = 1.45f * lastFlashG,
                 cb = 1.45f * lastFlashB,
-                slowSeconds = if (wep == WeaponDef.FROST_HOURGLASS) 1.8f else 0f
+                visualKind = wep.visualKind,
+                hitStyle = wep.hitStyle,
+                gravity = runeGrav,
+                bounce = baseBounce
             )
         }
         if (hasArtifact(Artifact.THUNDER_RELIQUARY) && shotCounter % 4 == 0) {
@@ -1973,7 +2028,9 @@ class GameSimulation(
                 dmg = dmg * 1.1f, pierce = pierceCount + 1,
                 radius = 0.34f, life = 1.8f,
                 cr = 0.55f, cg = 2.15f, cb = 2.45f,
-                homing = true
+                homing = true,
+                visualKind = 2,
+                hitStyle = 3
             )
         }
         if ((eclipseCrescentPerk || synEclipseReaper) && shotCounter % 5 == 0) {
@@ -1983,7 +2040,9 @@ class GameSimulation(
                 vx = convX * 48f, vy = convY * 48f, vz = convZ * 48f,
                 dmg = dmg * 1.45f, pierce = pierceCount + 3,
                 radius = 0.56f, life = 1.7f,
-                cr = 1.65f, cg = 0.65f, cb = 2.55f
+                cr = 1.65f, cg = 0.65f, cb = 2.55f,
+                visualKind = 1,
+                hitStyle = 4
             )
         }
         val surge = (if (ultActiveTimer > 0f) 1.24f else 1f) * (1f + bloodEmber * 0.22f)
@@ -1993,7 +2052,8 @@ class GameSimulation(
             g = 1.65f * lastFlashG,
             b = 1.65f * lastFlashB
         )
-        audio.playFire(0.90f + randFloat() * 0.20f)
+        val pitchTone = (0.98f - fireWeight * 0.14f) + randFloat() * 0.14f
+        audio.playFire(pitchTone.coerceIn(0.75f, 1.20f))
     }
 
     private fun tryAltFire() {
@@ -2031,12 +2091,10 @@ class GameSimulation(
         val convX = bdx / bLen
         val convY = bdy / bLen
         val convZ = bdz / bLen
-        val baseAltDmg = wep.damage * effectiveDamageMult() * altFireDmgMult *
-            (if (hourglassEchoPerk) 1.20f else 1f)
+        val baseAltDmg = wep.damage * effectiveDamageMult() * altFireDmgMult
 
         when (wep) {
             WeaponDef.RELIC_RIFLE -> {
-                // Triple piercing incendiary spread lance converged onto crosshair
                 for (k in -1..1) {
                     val dirX = convX + rX * (k * 0.06f)
                     val dirZ = convZ + rZ * (k * 0.06f)
@@ -2047,7 +2105,8 @@ class GameSimulation(
                         vx = (dirX / len) * 62f, vy = (convY / len) * 62f, vz = (dirZ / len) * 62f,
                         dmg = baseAltDmg * 2.0f, pierce = pierceCount + 3,
                         radius = 0.46f, life = 1.8f, cr = 2.4f, cg = 1.2f, cb = 0.25f,
-                        explosiveRadius = if (altFireNova) 3.2f else 0f
+                        explosiveRadius = if (altFireNova) 3.2f else 0f,
+                        visualKind = 0, hitStyle = 0
                     )
                 }
                 triggerWeaponFire(1.18f, 2.4f, 1.25f, 0.28f)
@@ -2055,14 +2114,14 @@ class GameSimulation(
                 audio.playUlt()
             }
             WeaponDef.VOID_LANCE -> {
-                // Piercing rail beam piercing all enemies in line
                 spawnProjectile(
                     friendly = true,
                     x = muzzleX, y = muzzleY, z = muzzleZ,
                     vx = convX * 115f, vy = convY * 115f, vz = convZ * 115f,
                     dmg = baseAltDmg * 2.65f, pierce = 14,
                     radius = 0.52f, life = 1.0f, cr = 0.35f, cg = 2.45f, cb = 2.6f,
-                    explosiveRadius = if (altFireNova) 3.6f else 0f
+                    explosiveRadius = if (altFireNova) 3.6f else 0f,
+                    visualKind = 2, hitStyle = 3
                 )
                 chromaticAberration = max(chromaticAberration, 0.52f)
                 triggerWeaponFire(1.32f, 0.38f, 2.35f, 2.6f)
@@ -2070,7 +2129,6 @@ class GameSimulation(
                 audio.playParry()
             }
             WeaponDef.SAWED_REAPER -> {
-                // 10-pellet concussion blast with heavy knockback
                 for (k in 0 until 10) {
                     val spX = (randFloat() - 0.5f) * 0.26f
                     val spY = (randFloat() - 0.5f) * 0.18f
@@ -2083,7 +2141,8 @@ class GameSimulation(
                         x = muzzleX, y = muzzleY, z = muzzleZ,
                         vx = (dx / len) * 44f, vy = (dy / len) * 44f, vz = (dz / len) * 44f,
                         dmg = baseAltDmg * 1.35f, pierce = pierceCount + 1,
-                        radius = 0.40f, life = 0.95f, cr = 2.4f, cg = 0.32f, cb = 0.35f
+                        radius = 0.40f, life = 0.95f, cr = 2.4f, cg = 0.32f, cb = 0.35f,
+                        visualKind = 0, hitStyle = 5
                     )
                 }
                 for (i in 0 until MAX_ENEMIES) {
@@ -2100,7 +2159,6 @@ class GameSimulation(
                 audio.playEnemyDeath(0f, true)
             }
             WeaponDef.BELL_CANTOR -> {
-                // Resonant radial shock-ring stunning and slowing nearby enemies
                 triggerRipple(px, pz, 0.78f, 0.38f, 1.95f, 1.45f)
                 shockwaveDistort = max(shockwaveDistort, 0.72f)
                 triggerWeaponFire(1.22f, 0.82f, 0.42f, 2.15f)
@@ -2118,7 +2176,6 @@ class GameSimulation(
                 audio.playBell()
             }
             WeaponDef.SUNBURST_CARBINE -> {
-                // 5 Homing star-seeker bolts that mark enemies
                 for (k in -2..2) {
                     val dx = convX + rX * (k * 0.16f)
                     val dy = convY + 0.12f
@@ -2130,7 +2187,8 @@ class GameSimulation(
                         vx = (dx / len) * 34f, vy = (dy / len) * 34f, vz = (dz / len) * 34f,
                         dmg = baseAltDmg * 1.45f, pierce = pierceCount,
                         radius = 0.40f, life = 2.6f, cr = 2.4f, cg = 1.85f, cb = 0.45f,
-                        homing = true
+                        homing = true,
+                        visualKind = 7, hitStyle = 6
                     )
                 }
                 triggerWeaponFire(1.12f, 2.45f, 1.85f, 0.48f)
@@ -2138,21 +2196,20 @@ class GameSimulation(
                 audio.playPerfectDash()
             }
             WeaponDef.BLOOD_MORTAR -> {
-                // Heavy explosive sacrificial blood orb
                 spawnProjectile(
                     friendly = true,
                     x = muzzleX, y = muzzleY, z = muzzleZ,
                     vx = convX * 36f, vy = convY * 36f + 1.4f, vz = convZ * 36f,
                     dmg = baseAltDmg * 2.1f, pierce = 0,
                     radius = 0.68f, life = 2.2f, cr = 2.5f, cg = 0.22f, cb = 0.28f,
-                    explosiveRadius = if (altFireNova) 7.4f else 5.6f
+                    explosiveRadius = if (altFireNova) 7.4f else 5.6f,
+                    visualKind = 4, hitStyle = 1, gravity = 8.5f
                 )
                 triggerWeaponFire(1.36f, 2.55f, 0.24f, 0.34f)
                 triggerWeaponImpact(camX + fwdX * 4f, camY + fwdY * 4f, camZ + fwdZ * 4f, 0.86f, 2.5f, 0.22f, 0.28f)
                 audio.playUlt()
             }
             WeaponDef.BASTION_STAFF -> {
-                // Deflector ward wave: clears hostile projectiles, knocks enemies back, heals +0.5 shield
                 triggerRipple(px, pz, 0.25f, 1.9f, 2.2f, 1.35f)
                 var cleared = 0
                 for (i in 0 until MAX_PROJ) {
@@ -2180,7 +2237,6 @@ class GameSimulation(
                 audio.playParry()
             }
             WeaponDef.STORM_GLAIVE -> {
-                // Chain lightning strike arcing and stunning up to 6 targets nearby
                 triggerRipple(px, pz, 0.42f, 1.65f, 2.45f, 1.35f)
                 chromaticAberration = max(chromaticAberration, 0.55f)
                 var struck = 0
@@ -2191,7 +2247,7 @@ class GameSimulation(
                         eStunTimer[i] = max(eStunTimer[i], if (isBoss) 0.5f else 1.7f)
                         eStatus[i] = eStatus[i] or StatusFlags.STUNNED.bit
                         damageEnemy(i, baseAltDmg * 1.75f, isCrit = true)
-                        spawnBurst(eX[i], eY[i], eZ[i], 10, 0.6f, 2.1f, 2.5f, 8f)
+                        spawnHitEffects(eX[i], eY[i], eZ[i], hitStyle = 3, isCrit = true)
                         struck++
                         if (struck >= 6) break
                     }
@@ -2201,7 +2257,6 @@ class GameSimulation(
                 audio.playParry()
             }
             WeaponDef.ASH_CENSER -> {
-                // Burning slowing ash ring expanding around the player
                 triggerRipple(px, pz, 2.1f, 0.85f, 0.28f, 1.55f)
                 shockwaveDistort = max(shockwaveDistort, 0.64f)
                 for (i in 0 until MAX_ENEMIES) {
@@ -2222,7 +2277,6 @@ class GameSimulation(
                 audio.playUlt()
             }
             WeaponDef.ECLIPSE_SCYTHE -> {
-                // 3 wide piercing crescent void waves that mark enemies in the front arc
                 for (k in -1..1) {
                     val dirX = convX + rX * (k * 0.22f)
                     val dirZ = convZ + rZ * (k * 0.22f)
@@ -2233,7 +2287,8 @@ class GameSimulation(
                         vx = (dirX / len) * 46f, vy = (convY / len) * 46f, vz = (dirZ / len) * 46f,
                         dmg = baseAltDmg * 1.85f, pierce = pierceCount + 6,
                         radius = 0.68f, life = 1.6f, cr = 1.75f, cg = 0.68f, cb = 2.6f,
-                        homing = false, explosiveRadius = if (altFireNova) 3.4f else 0f
+                        homing = false, explosiveRadius = if (altFireNova) 3.4f else 0f,
+                        visualKind = 1, hitStyle = 4
                     )
                 }
                 for (i in 0 until MAX_ENEMIES) {
@@ -2247,49 +2302,92 @@ class GameSimulation(
                 triggerWeaponImpact(camX + fwdX * 6f, camY + fwdY * 6f, camZ + fwdZ * 6f, 0.95f, 1.7f, 0.62f, 2.5f)
                 audio.playEnemyDeath(0f, true)
             }
-            WeaponDef.AETHER_COMPASS -> {
-                // Three converging shards from separate origins; no extra spread or homing.
-                val convergence = (aimDist - 0.95f).coerceIn(3.0f, 30f)
-                for (side in -1..1) {
-                    val offset = side * 0.23f
-                    val sx = muzzleX + rX * offset
-                    val sz = muzzleZ + rZ * offset
-                    val dx = convX - rX * offset / convergence
-                    val dz = convZ - rZ * offset / convergence
-                    val length = sqrt(dx * dx + convY * convY + dz * dz).coerceAtLeast(0.01f)
-                    spawnProjectile(true, sx, muzzleY, sz, dx / length * 48f, convY / length * 48f, dz / length * 48f,
-                        baseAltDmg * 1.65f, pierceCount, 0.32f, 1.6f, 0.65f, 1.65f, 1.45f)
+            WeaponDef.IMPALE_REPEATER -> {
+                // 5 heavy iron harpoons triggering shield Guard-Break
+                for (k in -2..2) {
+                    val dirX = convX + rX * (k * 0.08f)
+                    val dirZ = convZ + rZ * (k * 0.08f)
+                    val len = sqrt(dirX * dirX + convY * convY + dirZ * dirZ).coerceAtLeast(0.01f)
+                    spawnProjectile(
+                        friendly = true,
+                        x = muzzleX, y = muzzleY, z = muzzleZ,
+                        vx = (dirX / len) * 68f, vy = (convY / len) * 68f, vz = (dirZ / len) * 68f,
+                        dmg = baseAltDmg * 1.55f, pierce = pierceCount + 4,
+                        radius = 0.40f, life = 1.6f, cr = 2.25f, cg = 1.15f, cb = 0.72f,
+                        visualKind = 5, hitStyle = 5
+                    )
                 }
-                triggerWeaponFire(0.96f, 0.65f, 1.65f, 1.45f)
-                triggerWeaponImpact(camX + fwdX * 5f, camY + fwdY * 5f, camZ + fwdZ * 5f, 0.82f, 0.65f, 1.65f, 1.45f)
+                triggerWeaponFire(1.32f, 2.25f, 1.15f, 0.68f)
+                triggerWeaponImpact(camX + fwdX * 6f, camY + fwdY * 6f, camZ + fwdZ * 6f, 0.92f, 2.2f, 1.1f, 0.65f)
                 audio.playParry()
             }
-            WeaponDef.FROST_HOURGLASS -> {
-                val distance = aimDist.coerceIn(3.5f, 28f)
-                val cx = camX + fwdX * distance
-                val cy = camY + fwdY * distance
-                val cz = camZ + fwdZ * distance
-                triggerRipple(cx, cz, 0.46f, 1.05f, 1.85f, 1.25f)
-                triggerWeaponImpact(cx, cy, cz, 0.95f, 0.46f, 1.05f, 1.85f)
-                triggerWeaponFire(0.95f, 0.46f, 1.05f, 1.85f)
+            WeaponDef.RIME_CONDUIT -> {
+                // Frost Avalanche: heavy freeze explosion + 10 radial ice crystals
+                val cryX = camX + fwdX * min(aimDist, 14f)
+                val cryZ = camZ + fwdZ * min(aimDist, 14f)
+                val cryY = max(ArenaLayout.groundHeightAt(cryX, cryZ) + 1.2f, camY + fwdY * min(aimDist, 14f))
+                triggerRipple(cryX, cryZ, 0.65f, 2.3f, 2.4f, 1.55f)
+                spawnHitEffects(cryX, cryY, cryZ, hitStyle = 2, isCrit = true)
+                for (k in 0 until 10) {
+                    val a = (k / 10f) * PI.toFloat() * 2f
+                    spawnProjectile(
+                        friendly = true,
+                        x = cryX, y = cryY, z = cryZ,
+                        vx = cos(a) * 32f, vy = 1.2f, vz = sin(a) * 32f,
+                        dmg = baseAltDmg * 1.25f, pierce = pierceCount + 2,
+                        radius = 0.36f, life = 1.2f, cr = 0.75f, cg = 2.35f, cb = 2.45f,
+                        visualKind = 6, hitStyle = 2
+                    )
+                }
                 for (i in 0 until MAX_ENEMIES) {
                     if (!eActive[i] || eDissolve[i] > 0f) continue
-                    val dx = eX[i] - cx; val dy = eY[i] - cy; val dz = eZ[i] - cz
-                    if (dx * dx + dy * dy + dz * dz > 5.5f * 5.5f) continue
-                    val length = sqrt(dx * dx + dy * dy + dz * dz)
-                    val steps = max(1, (length / 0.4f).toInt() + 1)
-                    var blocked = false
-                    for (step in 1 until steps) {
-                        val t = step.toFloat() / steps
-                        if (ArenaLayout.hitsSolidCover(cx + dx * t, cy + dy * t, cz + dz * t, 0.15f)) { blocked = true; break }
+                    if (hypot(eX[i] - cryX, eZ[i] - cryZ) < 9.5f) {
+                        eSlowTimer[i] = max(eSlowTimer[i], 4.5f)
+                        eStatus[i] = eStatus[i] or StatusFlags.SLOWED.bit
+                        damageEnemy(i, baseAltDmg * 1.5f, isCrit = true)
                     }
-                    if (blocked) continue
-                    damageEnemy(i, baseAltDmg * 1.5f, isCrit = false)
-                    eSlowTimer[i] = max(eSlowTimer[i], 3.2f)
-                    eStatus[i] = eStatus[i] or StatusFlags.SLOWED.bit
-                    spawnBurst(eX[i], eY[i], eZ[i], 6, 0.46f, 1.05f, 1.85f, 5f)
                 }
-                audio.playBell()
+                triggerWeaponFire(1.20f, 0.75f, 2.35f, 2.45f)
+                triggerWeaponImpact(cryX, cryY, cryZ, 0.94f, 0.75f, 2.35f, 2.45f)
+                audio.playPerfectDash()
+            }
+            WeaponDef.PRISM_SPLITTER -> {
+                // 7 high-bounce prismatic spheres marking enemies on hit
+                for (k in -3..3) {
+                    val dirX = convX + rX * (k * 0.14f)
+                    val dirZ = convZ + rZ * (k * 0.14f)
+                    val len = sqrt(dirX * dirX + convY * convY + dirZ * dirZ).coerceAtLeast(0.01f)
+                    spawnProjectile(
+                        friendly = true,
+                        x = muzzleX, y = muzzleY, z = muzzleZ,
+                        vx = (dirX / len) * 44f, vy = (convY / len) * 44f, vz = (dirZ / len) * 44f,
+                        dmg = baseAltDmg * 1.32f, pierce = pierceCount + 1,
+                        radius = 0.38f, life = 2.4f, cr = 2.45f, cg = 2.0f, cb = 0.72f,
+                        visualKind = 7, hitStyle = 6, bounce = 4
+                    )
+                }
+                triggerWeaponFire(1.18f, 2.45f, 2.0f, 0.72f)
+                triggerWeaponImpact(camX + fwdX * 6f, camY + fwdY * 6f, camZ + fwdZ * 6f, 0.86f, 2.45f, 2.0f, 0.72f)
+                audio.playUpgrade()
+            }
+            WeaponDef.PENANCE_RIPPER -> {
+                // 5 heavy ricocheting blood sawblades shredding ranks
+                for (k in -2..2) {
+                    val dirX = convX + rX * (k * 0.15f)
+                    val dirZ = convZ + rZ * (k * 0.15f)
+                    val len = sqrt(dirX * dirX + convY * convY + dirZ * dirZ).coerceAtLeast(0.01f)
+                    spawnProjectile(
+                        friendly = true,
+                        x = muzzleX, y = muzzleY, z = muzzleZ,
+                        vx = (dirX / len) * 42f, vy = (convY / len) * 42f, vz = (dirZ / len) * 42f,
+                        dmg = baseAltDmg * 1.65f, pierce = pierceCount + 5,
+                        radius = 0.54f, life = 2.2f, cr = 2.45f, cg = 0.30f, cb = 0.95f,
+                        visualKind = 3, hitStyle = 1, bounce = 3
+                    )
+                }
+                triggerWeaponFire(1.34f, 2.45f, 0.30f, 0.95f)
+                triggerWeaponImpact(camX + fwdX * 5f, camY + fwdY * 5f, camZ + fwdZ * 5f, 0.95f, 2.45f, 0.30f, 0.95f)
+                audio.playEnemyDeath(0f, true)
             }
         }
         if (synAlchemistJudgment) {
@@ -2303,7 +2401,7 @@ class GameSimulation(
                     vx = (dx / len) * 38f, vy = (convY / len) * 38f + 1.0f, vz = (dz / len) * 38f,
                     dmg = baseAltDmg * 1.15f, pierce = pierceCount,
                     radius = 0.36f, life = 2.4f, cr = 2.4f, cg = 1.65f, cb = 0.35f,
-                    homing = true
+                    homing = true, visualKind = 7, hitStyle = 6
                 )
             }
         }
@@ -2408,7 +2506,9 @@ class GameSimulation(
         repeat(bellHits) {
             for (i in 0 until MAX_ENEMIES) {
                 if (!eActive[i] || eDissolve[i] > 0f) continue
-                val isBoss = eKind[i] == EnemyKind.ARCHON.id
+                if (hypot(eX[i] - px, eZ[i] - pz) > bellRange) continue
+                val isBoss = eKind[i] == EnemyKind.ARCHON.id || eKind[i] == EnemyKind.GATEKEEPER.id
+                val breakShieldOrTelegraph = eKind[i] == EnemyKind.IRON_PHALANX.id || eTelegraph[i] > 0.25f
                 eStunTimer[i] = max(eStunTimer[i], (if (isBoss) 0.7f else 2.4f) * bellStunMult)
                 eStatus[i] = eStatus[i] or StatusFlags.STUNNED.bit
                 if (frostNovaPerk && hypot(eX[i] - px, eZ[i] - pz) < 12f) {
@@ -2418,6 +2518,9 @@ class GameSimulation(
                 if (hasArtifact(Artifact.ABYSS_THORN)) {
                     eMarkTimer[i] = max(eMarkTimer[i], 3.6f)
                     eStatus[i] = eStatus[i] or StatusFlags.MARKED.bit
+                }
+                if (breakShieldOrTelegraph && !isBoss) {
+                    triggerGuardBreak(i, 24f * dmgMult * matriarchBonus)
                 }
                 damageEnemy(i, 42f * dmgMult * matriarchBonus, isCrit = reflected > 0)
             }
@@ -2459,7 +2562,7 @@ class GameSimulation(
     }
 
     private fun spawnMiniBossForWave() {
-        val mbKinds = arrayOf(EnemyKind.HERALD, EnemyKind.MATRIARCH, EnemyKind.INQUISITOR)
+        val mbKinds = arrayOf(EnemyKind.HERALD, EnemyKind.MATRIARCH, EnemyKind.INQUISITOR, EnemyKind.EXECUTIONER)
         val kind = mbKinds[((wave - 2).coerceAtLeast(0)) % mbKinds.size]
         spawnMiniBoss(kind)
     }
@@ -2476,7 +2579,11 @@ class GameSimulation(
         eElite[slot] = EliteAffix.BLOOD.ordinal
         eStatus[slot] = 0
         eX[slot] = sx
-        eY[slot] = if (kind == EnemyKind.MATRIARCH) 1.05f else 2.4f
+        eY[slot] = when (kind) {
+            EnemyKind.MATRIARCH -> 1.05f
+            EnemyKind.EXECUTIONER -> 1.55f
+            else -> 2.4f
+        }
         eZ[slot] = sz
         eVx[slot] = 0f; eVz[slot] = 0f
         eYaw[slot] = atan2(px - sx, pz - sz)
@@ -2491,9 +2598,22 @@ class GameSimulation(
         val spec = kind.bossIntroSpec()
         triggerRipple(
             sx, sz,
-            if (kind == EnemyKind.INQUISITOR) 1.15f else 1.85f,
-            if (kind == EnemyKind.INQUISITOR) 0.42f else 0.78f,
-            if (kind == EnemyKind.MATRIARCH) 0.28f else if (kind == EnemyKind.INQUISITOR) 1.65f else 0.22f,
+            when (kind) {
+                EnemyKind.INQUISITOR -> 1.15f
+                EnemyKind.EXECUTIONER -> 2.05f
+                else -> 1.85f
+            },
+            when (kind) {
+                EnemyKind.INQUISITOR -> 0.42f
+                EnemyKind.EXECUTIONER -> 0.22f
+                else -> 0.78f
+            },
+            when (kind) {
+                EnemyKind.MATRIARCH -> 0.28f
+                EnemyKind.INQUISITOR -> 1.65f
+                EnemyKind.EXECUTIONER -> 1.35f
+                else -> 0.22f
+            },
             1.45f
         )
         spawnDecal(sx, sz, 4.8f, 1f)
@@ -2654,33 +2774,42 @@ class GameSimulation(
         return null
     }
 
-    private fun spawnRandomEnemy(forceElite: Boolean, forcedKind: EnemyKind? = null) {
-        val slot = allocateEnemySlot() ?: return
+    internal fun spawnRandomEnemy(forceElite: Boolean, forcedKind: EnemyKind? = null): Int? {
+        val slot = allocateEnemySlot() ?: return null
         val isSafeOpening = wave == 1 && runTime < 4.5f
 
         val kind = forcedKind ?: run {
             val r = randFloat()
             if (isSafeOpening) {
                 when {
-                    r > 0.62f -> EnemyKind.CULTIST
-                    r > 0.32f -> EnemyKind.ORACLE
+                    r > 0.70f -> EnemyKind.CULTIST
+                    r > 0.42f -> EnemyKind.ORACLE
+                    r > 0.20f -> EnemyKind.CINDER_MITE
                     else -> EnemyKind.SQUID
                 }
             } else {
                 when {
-                    wave >= 3 && r > 0.90f -> EnemyKind.JUGGERNAUT
-                    wave >= 3 && r > 0.80f -> EnemyKind.SENTINEL
-                    wave >= 2 && r > 0.70f -> EnemyKind.SERAPH
-                    wave >= 2 && r > 0.59f -> EnemyKind.WRAITH
-                    wave >= 2 && r > 0.48f -> EnemyKind.ORACLE
-                    wave >= 2 && r > 0.37f -> EnemyKind.CULTIST
-                    r > 0.24f -> EnemyKind.LEECH
-                    r > 0.12f -> EnemyKind.SPIDER
+                    wave >= 4 && r > 0.94f -> EnemyKind.IRON_PHALANX
+                    wave >= 4 && r > 0.88f -> EnemyKind.PLAGUE_CENSER
+                    wave >= 3 && r > 0.82f -> EnemyKind.JUGGERNAUT
+                    wave >= 3 && r > 0.76f -> EnemyKind.MORTAR
+                    wave >= 3 && r > 0.70f -> EnemyKind.RIFTWEAVER
+                    wave >= 3 && r > 0.64f -> EnemyKind.SENTINEL
+                    wave >= 2 && r > 0.58f -> EnemyKind.SERAPH
+                    wave >= 2 && r > 0.52f -> EnemyKind.HARPOONER
+                    wave >= 2 && r > 0.46f -> EnemyKind.ASH_MARKSMAN
+                    wave >= 2 && r > 0.40f -> EnemyKind.SAPPER
+                    wave >= 2 && r > 0.34f -> EnemyKind.WRAITH
+                    wave >= 2 && r > 0.28f -> EnemyKind.ORACLE
+                    r > 0.22f -> EnemyKind.CULTIST
+                    r > 0.14f -> EnemyKind.LEECH
+                    r > 0.08f -> EnemyKind.SPIDER
+                    r > 0.03f -> EnemyKind.CINDER_MITE
                     else -> EnemyKind.SQUID
                 }
             }
         }
-        val eliteAffix = if (forceElite) {
+        val eliteAffix = if (forceElite && kind != EnemyKind.CINDER_MITE) {
             val eRoll = nextEliteRandInt(3)
             when (eRoll) {
                 0 -> EliteAffix.ARMORED
@@ -2695,7 +2824,6 @@ class GameSimulation(
         var found = false
         for (attempt in 0 until 10) {
             val angle = if (isSafeOpening) {
-                // Player faces (sin(yaw), cos(yaw)) in negative direction (-sin(yaw), -cos(yaw))
                 val fwdAngle = atan2(-cos(yaw), -sin(yaw))
                 fwdAngle + (randFloat() - 0.5f) * 2.2f
             } else {
@@ -2724,13 +2852,14 @@ class GameSimulation(
             EliteAffix.NONE -> 1.0f
         }
         val hp = kind.baseHp * hpScale
+        val spawnGround = ArenaLayout.groundHeightAt(sx, sz)
 
         eActive[slot] = true
         eKind[slot] = kind.id
         eElite[slot] = eliteAffix.ordinal
         eStatus[slot] = 0
         eX[slot] = sx
-        eY[slot] = when (kind) {
+        eY[slot] = spawnGround + when (kind) {
             EnemyKind.SQUID -> 2.3f + randFloat() * 1.1f
             EnemyKind.SPIDER -> 0.75f
             EnemyKind.ORACLE -> 3.0f + randFloat() * 0.9f
@@ -2749,6 +2878,11 @@ class GameSimulation(
             EnemyKind.RIFTWEAVER -> 2.1f + randFloat() * 0.5f
             EnemyKind.HARPOONER -> 1.15f
             EnemyKind.GATEKEEPER -> 4.4f
+            EnemyKind.CINDER_MITE -> 0.42f
+            EnemyKind.ASH_MARKSMAN -> 1.55f
+            EnemyKind.IRON_PHALANX -> 1.45f
+            EnemyKind.PLAGUE_CENSER -> 2.35f + randFloat() * 0.4f
+            EnemyKind.EXECUTIONER -> 1.55f
         }
         eZ[slot] = sz
         eVx[slot] = 0f
@@ -2771,6 +2905,11 @@ class GameSimulation(
         if (eliteAffix != EliteAffix.NONE) {
             showSubtitle("ELITA: ${eliteAffix.label.uppercase()} ${kind.title.uppercase()}", 2.0f)
         }
+        // Cinder Mites naturally spawn as a pair swarm when summoned randomly
+        if (forcedKind == null && kind == EnemyKind.CINDER_MITE && activeEnemyCount < MAX_ENEMIES - 6) {
+            spawnRandomEnemy(forceElite = false, forcedKind = EnemyKind.CINDER_MITE)
+        }
+        return slot
     }
 
     private fun updateEnemies(dt: Float) {
@@ -2785,7 +2924,7 @@ class GameSimulation(
             if (eDissolve[i] > 0f) {
                 val dissolveRate = when (eKind[i]) {
                     EnemyKind.ARCHON.id, EnemyKind.GATEKEEPER.id -> 0.52f
-                    EnemyKind.HERALD.id, EnemyKind.MATRIARCH.id, EnemyKind.INQUISITOR.id -> 0.72f
+                    EnemyKind.HERALD.id, EnemyKind.MATRIARCH.id, EnemyKind.INQUISITOR.id, EnemyKind.EXECUTIONER.id -> 0.72f
                     else -> 1.08f
                 }
                 eDissolve[i] += dt * dissolveRate
@@ -2889,13 +3028,23 @@ class GameSimulation(
                 EnemyKind.INQUISITOR -> if (dist < 10f) -0.25f else 0.92f
                 EnemyKind.ARCHON -> if (dist < 9f) -0.2f else 0.75f
                 EnemyKind.SAPPER -> 1.35f
-                EnemyKind.MORTAR -> if (dist < 12f) -0.2f else 0.45f
+                EnemyKind.MORTAR -> if (dist < 14f) -0.2f else 0.45f
                 EnemyKind.RIFTWEAVER -> 1.15f
-                EnemyKind.HARPOONER -> 1.10f
+                EnemyKind.HARPOONER -> if (dist < 9f) -0.1f else 1.05f
                 EnemyKind.GATEKEEPER -> if (dist < 10f) -0.2f else 0.70f
+                EnemyKind.CINDER_MITE -> 1.38f
+                EnemyKind.ASH_MARKSMAN -> when {
+                    dist < 16f -> -0.55f
+                    dist > 26f -> 0.95f
+                    else -> 0.12f
+                }
+                EnemyKind.IRON_PHALANX -> if (dist < 4.5f) 0.35f else 0.85f
+                EnemyKind.PLAGUE_CENSER -> if (dist < 11f) -0.3f else 0.82f
+                EnemyKind.EXECUTIONER -> 1.12f
             }
-            val targetVx = dirX * desiredSpeed * moveWeight + sepX
-            val targetVz = dirZ * desiredSpeed * moveWeight + sepZ
+            val zigStrafe = if (kind == EnemyKind.CINDER_MITE) sin(ePulsePhase[i] * 2.4f) * desiredSpeed * 0.65f else 0f
+            val targetVx = dirX * desiredSpeed * moveWeight - dirZ * zigStrafe + sepX
+            val targetVz = dirZ * desiredSpeed * moveWeight + dirX * zigStrafe + sepZ
             eVx[i] += (targetVx - eVx[i]) * min(1f, dt * 4.5f)
             eVz[i] += (targetVz - eVz[i]) * min(1f, dt * 4.5f)
             eX[i] += eVx[i] * dt
@@ -2911,6 +3060,9 @@ class GameSimulation(
                 EnemyKind.HERALD -> eY[i] = eGround + 2.5f + sin(ePulsePhase[i] * 0.9f) * 0.45f
                 EnemyKind.INQUISITOR -> eY[i] = eGround + 1.85f + sin(ePulsePhase[i] * 0.7f) * 0.22f
                 EnemyKind.ARCHON -> eY[i] = eGround + 4.6f + sin(ePulsePhase[i] * 0.5f) * 0.65f
+                EnemyKind.RIFTWEAVER -> eY[i] = eGround + 2.2f + sin(ePulsePhase[i] * 1.3f) * 0.32f
+                EnemyKind.GATEKEEPER -> eY[i] = eGround + 4.2f + sin(ePulsePhase[i] * 0.6f) * 0.42f
+                EnemyKind.PLAGUE_CENSER -> eY[i] = eGround + 2.35f + sin(ePulsePhase[i] * 1.1f) * 0.30f
                 EnemyKind.SPIDER -> eY[i] = eGround + 0.75f
                 EnemyKind.CULTIST -> eY[i] = eGround + 1.45f
                 EnemyKind.JUGGERNAUT -> eY[i] = eGround + 1.55f
@@ -2919,7 +3071,10 @@ class GameSimulation(
                 EnemyKind.SAPPER -> eY[i] = eGround + 1.05f
                 EnemyKind.MORTAR -> eY[i] = eGround + 1.05f
                 EnemyKind.HARPOONER -> eY[i] = eGround + 1.15f
-                else -> Unit
+                EnemyKind.CINDER_MITE -> eY[i] = eGround + 0.42f + abs(sin(ePulsePhase[i] * 2.5f)) * 0.14f
+                EnemyKind.ASH_MARKSMAN -> eY[i] = eGround + 1.55f
+                EnemyKind.IRON_PHALANX -> eY[i] = eGround + 1.45f
+                EnemyKind.EXECUTIONER -> eY[i] = eGround + 1.55f
             }
 
             // Grounded and low-hovering enemies navigate solidly around pillars, monoliths & cover
@@ -3098,30 +3253,93 @@ class GameSimulation(
                             spawnBurst(eX[i], eY[i], eZ[i], 20, 2.2f, 0.45f, 0.2f, 8f)
                             hurtPlayer(eX[i], eZ[i], heavy = true)
                             eHp[i] = 0f
+                            eDissolve[i] = 0.2f
                         }
                     }
                     EnemyKind.MORTAR -> {
-                        eAttackTimer[i] = 3.6f
-                        fireEnemyProjectile(eX[i], eY[i] + 0.8f, eZ[i], 12.0f, 0.12f, 0.55f, 2.8f, 1.1f, 0.22f)
+                        eAttackTimer[i] = 3.5f + randFloat() * 0.6f
+                        val flightT = 1.35f
+                        val mx = (px - eX[i]) / flightT
+                        val mz = (pz - eZ[i]) / flightT
+                        val my = ((py + 0.4f - (eY[i] + 0.8f)) + 0.5f * 20f * flightT * flightT) / flightT
+                        spawnProjectile(
+                            friendly = false, x = eX[i], y = eY[i] + 0.8f, z = eZ[i],
+                            vx = mx, vy = my, vz = mz,
+                            dmg = 1f, pierce = 0, radius = 0.54f, life = 3.2f,
+                            cr = 2.4f, cg = 0.72f, cb = 0.20f,
+                            visualKind = 4, gravity = 20f, hazardType = 1
+                        )
                     }
                     EnemyKind.RIFTWEAVER -> {
-                        eAttackTimer[i] = 2.8f
-                        fireEnemyProjectile(eX[i], eY[i], eZ[i], 13.8f, 0f, 0.42f, 1.2f, 0.3f, 2.5f)
+                        eAttackTimer[i] = 2.7f + randFloat() * 0.6f
+                        fireEnemyProjectile(eX[i], eY[i], eZ[i], 14.5f, -0.14f, 0.36f, 1.3f, 0.35f, 2.5f, visualKind = 2)
+                        fireEnemyProjectile(eX[i], eY[i], eZ[i], 14.5f, 0.14f, 0.36f, 1.3f, 0.35f, 2.5f, visualKind = 2)
                     }
                     EnemyKind.HARPOONER -> {
-                        eAttackTimer[i] = 2.4f
-                        fireEnemyProjectile(eX[i], eY[i], eZ[i], 17.5f, 0f, 0.40f, 0.6f, 1.8f, 2.2f)
+                        eAttackTimer[i] = 2.35f
+                        fireEnemyProjectile(eX[i], eY[i], eZ[i], 19.2f, 0f, 0.36f, 0.72f, 1.85f, 2.25f, visualKind = 5)
                     }
                     EnemyKind.GATEKEEPER -> {
                         val phase2 = eBossPhase[i] == 2
                         eAttackTimer[i] = if (phase2) 2.4f else 3.2f
-                        for (k in 0 until (if (phase2) 10 else 6)) {
-                            val a = (k.toFloat() / 8f) * PI.toFloat() * 2f + ePulsePhase[i]
+                        val count = if (phase2) 10 else 6
+                        for (k in 0 until count) {
+                            val a = (k.toFloat() / count) * PI.toFloat() * 2f + ePulsePhase[i]
                             spawnProjectile(
                                 friendly = false, x = eX[i], y = eY[i] - 0.5f, z = eZ[i],
                                 vx = cos(a) * 11f, vy = -0.4f, vz = sin(a) * 11f,
                                 dmg = 1f, pierce = 0, radius = 0.45f, life = 4.2f,
-                                cr = 0.4f, cg = 1.9f, cb = 2.5f
+                                cr = 0.4f, cg = 1.9f, cb = 2.5f, visualKind = 7
+                            )
+                        }
+                    }
+                    EnemyKind.CINDER_MITE -> {
+                        eAttackTimer[i] = 1.35f
+                        eVx[i] += dirX * 18.5f; eVz[i] += dirZ * 18.5f
+                        if (dist < 2.2f) {
+                            spawnHitEffects(eX[i], eY[i], eZ[i], hitStyle = 0, isCrit = false)
+                            hurtPlayer(eX[i], eZ[i], heavy = false)
+                            eHp[i] = 0f
+                            eDissolve[i] = 0.25f
+                        }
+                    }
+                    EnemyKind.ASH_MARKSMAN -> {
+                        eAttackTimer[i] = 3.25f + randFloat() * 0.6f
+                        fireEnemyProjectile(eX[i], eY[i] + 0.3f, eZ[i], 38f, 0f, 0.24f, 2.45f, 0.35f, 0.28f, visualKind = 2)
+                    }
+                    EnemyKind.IRON_PHALANX -> {
+                        eAttackTimer[i] = 2.85f
+                        eVx[i] += dirX * 17f; eVz[i] += dirZ * 17f
+                        triggerRipple(eX[i], eZ[i], 1.75f, 0.85f, 0.45f, 1.1f)
+                        for (s in -1..1) {
+                            fireEnemyProjectile(eX[i], eY[i] + 0.2f, eZ[i], 13.5f, s * 0.24f, 0.40f, 2.1f, 0.95f, 0.35f, visualKind = 4)
+                        }
+                    }
+                    EnemyKind.PLAGUE_CENSER -> {
+                        eAttackTimer[i] = 3.3f + randFloat() * 0.6f
+                        val flightT = 1.25f
+                        val vxLob = (px - eX[i]) / flightT
+                        val vzLob = (pz - eZ[i]) / flightT
+                        val vyLob = ((py + 0.2f - eY[i]) + 0.5f * 18f * flightT * flightT) / flightT
+                        spawnProjectile(
+                            friendly = false, x = eX[i], y = eY[i], z = eZ[i],
+                            vx = vxLob, vy = vyLob, vz = vzLob,
+                            dmg = 1f, pierce = 0, radius = 0.42f, life = 3.0f,
+                            cr = 1.65f, cg = 0.35f, cb = 2.25f,
+                            visualKind = 4, gravity = 18f, hazardType = 2
+                        )
+                    }
+                    EnemyKind.EXECUTIONER -> {
+                        eAttackTimer[i] = 2.65f
+                        eVx[i] += dirX * 15.5f; eVz[i] += dirZ * 15.5f
+                        for (s in -1..1 step 2) {
+                            val angle = atan2(px - eX[i], pz - eZ[i]) + s * 0.24f
+                            spawnProjectile(
+                                friendly = false, x = eX[i], y = eY[i] + 0.25f, z = eZ[i],
+                                vx = sin(angle) * 19.5f, vy = 0f, vz = cos(angle) * 19.5f,
+                                dmg = 1f, pierce = 0, radius = 0.54f, life = 2.8f,
+                                cr = 2.35f, cg = 0.28f, cb = 1.25f,
+                                visualKind = 1, boomerang = 1f
                             )
                         }
                     }
@@ -3196,7 +3414,8 @@ class GameSimulation(
 
     private fun fireEnemyProjectile(
         sx: Float, sy: Float, sz: Float, speed: Float,
-        yawOffset: Float, radius: Float, cr: Float, cg: Float, cb: Float
+        yawOffset: Float, radius: Float, cr: Float, cg: Float, cb: Float,
+        visualKind: Int = 0
     ) {
         val dx = px - sx
         val dy = (py + 1.25f) - sy
@@ -3210,7 +3429,7 @@ class GameSimulation(
             vy = baseY * speed,
             vz = (baseX * s + baseZ * c) * speed,
             dmg = 1f, pierce = 0, radius = radius, life = 4.2f,
-            cr = cr, cg = cg, cb = cb
+            cr = cr, cg = cg, cb = cb, visualKind = visualKind
         )
     }
 
@@ -3221,6 +3440,19 @@ class GameSimulation(
             if (pLife[i] <= 0f) {
                 pActive[i] = false
                 continue
+            }
+
+            if (pGravity[i] > 0f) {
+                pVy[i] -= pGravity[i] * dt
+            }
+            if (pBoomerang[i] != 0f) {
+                // Reverse / curve horizontally back toward player after outward arc
+                val toPx = px - pX[i]
+                val toPz = pz - pZ[i]
+                val toLen = hypot(toPx, toPz).coerceAtLeast(0.01f)
+                val pull = 19.5f * pBoomerang[i]
+                pVx[i] += (toPx / toLen) * pull * dt
+                pVz[i] += (toPz / toLen) * pull * dt
             }
 
             // Homing steering for Starburst Alt-Fire
@@ -3263,6 +3495,7 @@ class GameSimulation(
             val segLen = sqrt(segDx * segDx + segDy * segDy + segDz * segDz)
             val coverSteps = max(1, (segLen / 0.36f).toInt() + 1).coerceAtMost(12)
             var hitStatic = false
+            var hitFloor = false
             var hitX = nx
             var hitY = ny
             var hitZ = nz
@@ -3276,6 +3509,7 @@ class GameSimulation(
                 val cover = ArenaLayout.hitsSolidCover(sx, sy, sz, pRadius[i] * 0.72f)
                 if (sy <= sg + 0.08f || cover || hypot(sx, sz) > ARENA_RADIUS + 4f) {
                     hitStatic = true
+                    hitFloor = sy <= sg + 0.08f
                     hitX = sx; hitY = sy; hitZ = sz; hitGround = sg
                     break
                 }
@@ -3285,8 +3519,36 @@ class GameSimulation(
             pZ[i] = hitZ
 
             if (hitStatic) {
+                if (pBounce[i] > 0 && hypot(hitX, hitZ) < ARENA_RADIUS + 3f) {
+                    pBounce[i]--
+                    if (hitFloor && pVy[i] < 0f) {
+                        pVy[i] = abs(pVy[i]) * 0.85f + 1.2f
+                        pY[i] = hitGround + 0.16f
+                    } else {
+                        // Reflect horizontally off cover/wall
+                        pVx[i] = -pVx[i] * 0.92f
+                        pVz[i] = -pVz[i] * 0.92f
+                        pX[i] = ox
+                        pZ[i] = oz
+                    }
+                    pLastHit[i] = -1
+                    spawnHitEffects(hitX, max(hitGround + 0.2f, hitY), hitZ, pHitStyle[i], isCrit = false)
+                    continue
+                }
                 if (pFriendly[i] && pExplosive[i] > 0f) {
                     detonateProjectile(hitX, max(hitGround + 0.3f, hitY), hitZ, pExplosive[i], pDmg[i])
+                } else if (!pFriendly[i] && pHazardType[i] == 1) {
+                    // Mortar AoE blast on impact
+                    triggerRipple(hitX, hitZ, 2.2f, 0.55f, 0.20f, 1.2f)
+                    spawnHitEffects(hitX, max(hitGround + 0.2f, hitY), hitZ, hitStyle = 0, isCrit = false)
+                    if (hypot(px - hitX, pz - hitZ) < 3.0f && py < hitGround + 2.0f) {
+                        hurtPlayer(hitX, hitZ, heavy = true)
+                    }
+                } else if (!pFriendly[i] && pHazardType[i] == 2) {
+                    // Plague Censer spawns a caustic toxic crimson-violet floor hazard
+                    spawnHazard(hitX, hitZ, radius = 3.6f, duration = 5.4f, type = 2)
+                    triggerRipple(hitX, hitZ, 1.65f, 0.28f, 2.15f, 1.15f)
+                    spawnHitEffects(hitX, max(hitGround + 0.2f, hitY), hitZ, hitStyle = 4, isCrit = false)
                 }
                 if (hitY <= hitGround + 0.12f) spawnDecal(hitX, hitZ, 0.9f, 0f)
                 spawnBurst(hitX, max(hitGround + 0.2f, hitY), hitZ, 4, pColorR[i], pColorG[i], pColorB[i], 4f)
@@ -3313,6 +3575,21 @@ class GameSimulation(
                     }
                 }
                 if (hitOrb && !pActive[i]) continue
+
+                // Destructible Volatile Blood Urns along swept segment
+                var hitUrn = false
+                for (u in 0 until MAX_URNS) {
+                    if (!urnActive[u]) continue
+                    val uHitR = 0.95f + pRadius[i]
+                    val dSq = distSqPointToSegment(urnX[u], urnY[u] + 0.9f, urnZ[u], ox, oy, oz, pX[i], pY[i], pZ[i])
+                    if (dSq <= uHitR * uHitR) {
+                        damageUrn(u, pDmg[i])
+                        if (pPierce[i] > 0) pPierce[i]-- else pActive[i] = false
+                        hitUrn = true
+                        break
+                    }
+                }
+                if (hitUrn && !pActive[i]) continue
 
                 // Destructible Ossuary Totems along swept segment (test closest point on vertical capsule core)
                 var hitTotem = false
@@ -3389,22 +3666,59 @@ class GameSimulation(
                     val isWeakspot = iy - eY[e] > kind.radius * 0.28f
                     val effCritChance = critChance +
                         (if (counterWindowTimer > 0f) 0.35f else 0f) +
-                        (if (currentMutator == ArenaMutator.IRON_AEGIS) 0.15f else 0f)
+                        (if (currentMutator == ArenaMutator.IRON_AEGIS) 0.15f else 0f) +
+                        (if (hasForgedRune(ForgedRune.PRISM_REFLECTION) && pHitStyle[i] == 6) 0.10f else 0f)
                     val isCrit = eMarkTimer[e] > 0f || isWeakspot || (effCritChance > 0f && randFloat() < effCritChance)
-                    damageEnemy(e, pDmg[i], isCrit = isCrit)
-                    if ((chainSpark || thunderSpearPerk || hasArtifact(Artifact.STORM_EYE) || currentMutator == ArenaMutator.STORM_SURGE) && isCrit) {
-                        spawnChainSpark(e, pDmg[i] * (if (thunderSpearPerk) 0.62f else 0.45f))
+                    var dealtDmg = pDmg[i]
+
+                    // IRON_PHALANX frontal tower-shield deflection & Guard-Break mechanic
+                    val isShieldedPhalanx = kind == EnemyKind.IRON_PHALANX && eStunTimer[e] <= 0f
+                    if (isShieldedPhalanx) {
+                        val toAtkX = ox - eX[e]
+                        val toAtkZ = oz - eZ[e]
+                        val toLen = hypot(toAtkX, toAtkZ).coerceAtLeast(0.01f)
+                        val frontDot = sin(eYaw[e]) * (toAtkX / toLen) + cos(eYaw[e]) * (toAtkZ / toLen)
+                        if (frontDot > 0.25f) {
+                            val canBreak = pHitStyle[i] == 5 || pPierce[i] >= 3 ||
+                                (hasForgedRune(ForgedRune.IMPALE_ANCHOR) && shotCounter % 3 == 0)
+                            if (canBreak) {
+                                triggerGuardBreak(e, dealtDmg * 0.45f)
+                            } else {
+                                dealtDmg *= 0.45f
+                                spawnDebrisBurst(ix, iy, iz, 7, kind = 3, speed = 7.4f)
+                            }
+                        }
+                    } else if (eTelegraph[e] > 0.45f && (pHitStyle[i] == 5 || isCrit)) {
+                        triggerGuardBreak(e, dealtDmg * 0.32f)
                     }
-                    if (slowOnHit || pSlowSeconds[i] > 0f) {
-                        eSlowTimer[e] = max(eSlowTimer[e], max(if (slowOnHit) 2.4f else 0f, pSlowSeconds[i]))
+
+                    damageEnemy(e, dealtDmg, isCrit = isCrit)
+                    spawnHitEffects(ix, iy, iz, pHitStyle[i], isCrit = isCrit)
+
+                    if ((chainSpark || thunderSpearPerk || hasArtifact(Artifact.STORM_EYE) || currentMutator == ArenaMutator.STORM_SURGE) && isCrit) {
+                        spawnChainSpark(e, dealtDmg * (if (thunderSpearPerk) 0.62f else 0.45f))
+                    }
+                    if (slowOnHit || pHitStyle[i] == 2) {
+                        val slowMult = if (hasArtifact(Artifact.CRYO_RELIQUARY)) 1.30f else 1f
+                        val slowDur = (2.4f + bestiaryTier(EnemyKind.PLAGUE_CENSER) * 0.22f) * slowMult
+                        eSlowTimer[e] = max(eSlowTimer[e], slowDur)
                         eStatus[e] = eStatus[e] or StatusFlags.SLOWED.bit
                     }
-                    if (markOnHit || pHoming[i]) {
-                        eMarkTimer[e] = 3.8f
+                    if ((frostBreathPerk || synRimeShatter) && isCrit) {
+                        for (j in 0 until MAX_ENEMIES) {
+                            if (!eActive[j] || eDissolve[j] > 0f) continue
+                            if (hypot(eX[j] - ix, eZ[j] - iz) < 5.5f) {
+                                eSlowTimer[j] = max(eSlowTimer[j], 2.5f)
+                                eStatus[j] = eStatus[j] or StatusFlags.SLOWED.bit
+                            }
+                        }
+                    }
+                    if (markOnHit || pHoming[i] || pHitStyle[i] == 6) {
+                        eMarkTimer[e] = max(eMarkTimer[e], 3.8f)
                         eStatus[e] = eStatus[e] or StatusFlags.MARKED.bit
                     }
                     if ((ricochetPerk || synPrismRicochet) && !pHoming[i] && pLife[i] > 0.75f && (pPierce[i] > 0 || (synPrismRicochet && isCrit))) {
-                        spawnRicochetBolt(e, ix, iy, iz, pDmg[i] * 0.55f, pColorR[i], pColorG[i], pColorB[i])
+                        spawnRicochetBolt(e, ix, iy, iz, dealtDmg * 0.55f, pColorR[i], pColorG[i], pColorB[i])
                     }
                     if (pPierce[i] > 0) {
                         pPierce[i]--
@@ -3419,6 +3733,9 @@ class GameSimulation(
                 val dSq = distSqPointToSegment(px, py + 1.25f, pz, ox, oy, oz, pX[i], pY[i], pZ[i])
                 if (dSq <= hitR * hitR) {
                     pActive[i] = false
+                    if (pHazardType[i] == 2) {
+                        spawnHazard(pX[i], pZ[i], radius = 3.2f, duration = 4.6f, type = 2)
+                    }
                     hurtPlayer(pX[i], pZ[i], heavy = pRadius[i] >= 0.42f)
                 }
             }
@@ -3539,17 +3856,16 @@ class GameSimulation(
         val isBossTarget = kindObj.isBoss
         val isMiniBossTarget = kindObj.isMiniBoss
         val isEliteTarget = eElite[idx] != 0 || isMiniBossTarget || isBossTarget
-        val isFlyer = kindObj == EnemyKind.SQUID || kindObj == EnemyKind.ORACLE || kindObj == EnemyKind.SERAPH || isBossTarget
+        val isFlyer = kindObj == EnemyKind.SQUID || kindObj == EnemyKind.ORACLE || kindObj == EnemyKind.SERAPH || kindObj == EnemyKind.PLAGUE_CENSER || isBossTarget
 
         val squidBonus = if (isFlyer) 1f + bestiaryTier(EnemyKind.SQUID) * 0.05f else 1f
-        val juggBonus = if (isEliteTarget) 1f + bestiaryTier(EnemyKind.JUGGERNAUT) * 0.06f else 1f
-        val heraldBonus = if (isMiniBossTarget) 1f + bestiaryTier(EnemyKind.HERALD) * 0.08f else 1f
-        val archonBonus = if (isBossTarget) 1f + bestiaryTier(EnemyKind.ARCHON) * 0.07f else 1f
-        val titanBonus = if (isEliteTarget && titanSlayer) 1.28f else 1f
+        val juggBonus = if (isEliteTarget || kindObj == EnemyKind.IRON_PHALANX) 1f + bestiaryTier(EnemyKind.JUGGERNAUT) * 0.06f else 1f
+        val heraldBonus = if (isMiniBossTarget) 1f + bestiaryTier(EnemyKind.HERALD) * 0.08f + bestiaryTier(EnemyKind.EXECUTIONER) * 0.07f else 1f
+        val archonBonus = if (isBossTarget) 1f + bestiaryTier(EnemyKind.ARCHON) * 0.07f + bestiaryTier(EnemyKind.GATEKEEPER) * 0.08f else 1f
+        val titanBonus = if ((isEliteTarget || kindObj == EnemyKind.IRON_PHALANX) && (titanSlayer || shieldBreakerPerk)) 1.28f else 1f
         val execMarkBonus = if (isEliteTarget && hasArtifact(Artifact.EXECUTIONER_MARK)) 1.25f else 1f
-        val frostBonus = (if (synFrostCataclysm && eSlowTimer[idx] > 0f) 1.28f else 1f) *
-            (if (synWinterJudgment && eSlowTimer[idx] > 0f) 1.12f else 1f)
-        val oracleCritBonus = bestiaryTier(EnemyKind.ORACLE) * 0.05f + critBonusMult
+        val frostBonus = if (synFrostCataclysm && eSlowTimer[idx] > 0f) 1.28f else 1f
+        val oracleCritBonus = bestiaryTier(EnemyKind.ORACLE) * 0.05f + bestiaryTier(EnemyKind.EXECUTIONER) * 0.04f + critBonusMult
 
         val riposteCritMult = if (isCrit && counterWindowTimer > 0f && synSolarRiposte) 1.25f else 1f
         val critMult = if (isCrit) {
@@ -3806,10 +4122,16 @@ class GameSimulation(
                 spawnDebrisBurst(eX[idx], eY[idx], eZ[idx], 5, kind = 3, speed = 6.0f)
                 spawnDebrisBurst(eX[idx], eY[idx], eZ[idx], 9, kind = 1, speed = 5.6f)
                 val gemCount = when (kindObj) {
-                    EnemyKind.JUGGERNAUT, EnemyKind.SENTINEL -> 3
-                    EnemyKind.ORACLE, EnemyKind.CULTIST, EnemyKind.WRAITH, EnemyKind.SERAPH -> 2
+                    EnemyKind.JUGGERNAUT, EnemyKind.SENTINEL, EnemyKind.IRON_PHALANX -> 3
+                    EnemyKind.ORACLE, EnemyKind.CULTIST, EnemyKind.WRAITH, EnemyKind.SERAPH, EnemyKind.PLAGUE_CENSER, EnemyKind.ASH_MARKSMAN, EnemyKind.MORTAR, EnemyKind.RIFTWEAVER, EnemyKind.HARPOONER -> 2
                     else -> 1
                 } + if (currentMutator == ArenaMutator.ELITE_SWARM) 1 else 0
+                if (kindObj == EnemyKind.CINDER_MITE) {
+                    spawnHitEffects(eX[idx], eY[idx], eZ[idx], hitStyle = 0, isCrit = false)
+                    if (hypot(px - eX[idx], pz - eZ[idx]) < 2.6f) {
+                        hurtPlayer(eX[idx], eZ[idx], heavy = false)
+                    }
+                }
                 for (g in 0 until gemCount) {
                     spawnGem(
                         eX[idx] + (randFloat() - 0.5f) * 0.8f,
@@ -4087,8 +4409,6 @@ class GameSimulation(
             )
         } else {
             listOf(
-                UpgradeOption("evo_aether_vector", ChoiceKind.EVOLUTION, "MOBILNOŚĆ", "Wektor Eteru", "+15% obrażeń podstawowych w powietrzu", 0xFF78DCCC, UpgradeRarity.RARE),
-                UpgradeOption("evo_hourglass_echo", ChoiceKind.EVOLUTION, "ALT-OGIEŃ", "Echo Klepsydry", "+20% obrażeń Alt-Ognia", 0xFF91C9FF, UpgradeRarity.RARE),
                 UpgradeOption("evo_lance", ChoiceKind.EVOLUTION, "EWOLUCJA", "Lanca", "+2 przebicia · +18% obrażeń", 0xFF2DCAD9, UpgradeRarity.RARE),
                 UpgradeOption("evo_sickle", ChoiceKind.EVOLUTION, "EWOLUCJA", "Sierp", "Spowalnia wrogów · +12% tempo", 0xFFE83340, UpgradeRarity.COMMON),
                 UpgradeOption("evo_star", ChoiceKind.EVOLUTION, "EWOLUCJA", "Gwiazda", "Piętnuje cele (kryty) · magnes", 0xFFFFC86B, UpgradeRarity.RARE),
@@ -4128,13 +4448,12 @@ class GameSimulation(
                 UpgradeOption("evo_solar_riposte", ChoiceKind.EVOLUTION, "RIPOSTA", "Złota Riposta", "Riposta daje +12% obr. · +8% szansy kryta", 0xFFFF9F1C, UpgradeRarity.RARE),
                 UpgradeOption("evo_storm_stride", ChoiceKind.EVOLUTION, "MOBILNOŚĆ", "Krok Burzy", "+10% prędkości · szybszy Zryw · iskry", 0xFF56CFE1, UpgradeRarity.RARE),
                 UpgradeOption("evo_ember_brand", ChoiceKind.EVOLUTION, "PRECYZJA", "Żelazne Piętno", "Piętno na trafienie · +12% obrażeń", 0xFFE89B3C, UpgradeRarity.RARE),
-                UpgradeOption("evo_bell_shatter", ChoiceKind.EVOLUTION, "DZWON", "Pęknięcie Spiżu", "−1.6 s CD Dzwonu · +35% obr. Rozłamu", 0xFFC77DFF, UpgradeRarity.EPIC)
+                UpgradeOption("evo_bell_shatter", ChoiceKind.EVOLUTION, "DZWON", "Pęknięcie Spiżu", "−1.6 s CD Dzwonu · +35% obr. Rozłamu", 0xFFC77DFF, UpgradeRarity.EPIC),
+                UpgradeOption("evo_shield_breaker", ChoiceKind.EVOLUTION, "PRZEŁAMANIE", "Pogromca Tarcz", "+28% obr. w opancerzonych · +50% obr. Przełamania", 0xFFE07A5F, UpgradeRarity.RARE),
+                UpgradeOption("evo_frost_breath", ChoiceKind.EVOLUTION, "MRÓZ", "Lodowy Oddech", "Krytyki spowalniają obszarowo · +10% szansy kryta", 0xFF72EFDD, UpgradeRarity.EPIC)
             )
         }
-        activeChoices = pool.filterNot {
-            (it.id == "evo_aether_vector" && aetherVectorPerk) ||
-                (it.id == "evo_hourglass_echo" && hourglassEchoPerk)
-        }.shuffled().take(3)
+        activeChoices = pool.shuffled().take(3)
         mode = GameMode.CHOICE
         audio.setPaused(true)
     }
@@ -4440,25 +4759,6 @@ class GameSimulation(
             phZ[p] += ((dz / dist) * glideSpeed + (dx / dist) * strafe) * dt
             phY[p] = ArenaLayout.groundHeightAt(phX[p], phZ[p]) + 1.35f + sin(phPhase[p] * 1.3f) * 0.28f
 
-            // Direct gaze detection: looking directly at the phantom vaporizes it into shadow smoke
-            val toCamX = phX[p] - camX
-            val toCamY = phY[p] - camY
-            val toCamZ = phZ[p] - camZ
-            val distToCam = sqrt(toCamX * toCamX + toCamY * toCamY + toCamZ * toCamZ)
-            if (dist >= 2.2f && distToCam in 0.5f..32f) {
-                val dot = (toCamX * camFwdX + toCamY * camFwdY + toCamZ * camFwdZ) / distToCam
-                if (dot > 0.88f) { // Direct eye contact dissolves the phantom!
-                    phDissolving[p] = true
-                    phDissolveProg[p] = 0f
-                    spawnShadowSmokeBurst(phX[p], phY[p], phZ[p], 14)
-                    val pan = stereoPan(phX[p], phZ[p])
-                    audio.playSanityWhisper(pan, 0.45f)
-                    adjustSanity(1.5f)
-                    phantomPulse = max(phantomPulse, 0.32f)
-                    continue
-                }
-            }
-
             if (dist < 2.2f) {
                 phActive[p] = false
                 phDissolving[p] = false
@@ -4477,6 +4777,26 @@ class GameSimulation(
                 val pan = stereoPan(phX[p], phZ[p])
                 audio.playSanityWhisper(pan, 0.85f)
                 audio.playParanoiaStinger(pan, 0.90f)
+                continue
+            }
+
+            // Direct gaze detection: looking directly at the phantom from >2.2m vaporizes it into shadow smoke
+            val toCamX = phX[p] - camX
+            val toCamY = phY[p] - camY
+            val toCamZ = phZ[p] - camZ
+            val distToCam = sqrt(toCamX * toCamX + toCamY * toCamY + toCamZ * toCamZ)
+            if (distToCam in 2.2f..32f) {
+                val dot = (toCamX * camFwdX + toCamY * camFwdY + toCamZ * camFwdZ) / distToCam
+                if (dot > 0.88f) { // Direct eye contact dissolves the phantom!
+                    phDissolving[p] = true
+                    phDissolveProg[p] = 0f
+                    spawnShadowSmokeBurst(phX[p], phY[p], phZ[p], 14)
+                    val pan = stereoPan(phX[p], phZ[p])
+                    audio.playSanityWhisper(pan, 0.45f)
+                    adjustSanity(1.5f)
+                    phantomPulse = max(phantomPulse, 0.32f)
+                    continue
+                }
             }
         }
         activePhantomCount = count
@@ -4566,6 +4886,11 @@ class GameSimulation(
                         ptVy[i] += 0.85f * dt // rising dark ash puff
                         ptVx[i] *= (1f - dt * 1.4f).coerceAtLeast(0f)
                         ptVz[i] *= (1f - dt * 1.4f).coerceAtLeast(0f)
+                    }
+                    5 -> ptVy[i] -= 11.5f * dt // ice crystal shards
+                    6, 7 -> { // lightning streak & expanding shock ring
+                        ptVx[i] *= (1f - dt * 2.5f).coerceAtLeast(0f)
+                        ptVz[i] *= (1f - dt * 2.5f).coerceAtLeast(0f)
                     }
                     else -> ptVy[i] -= 7.8f * dt
                 }
@@ -4711,7 +5036,10 @@ class GameSimulation(
         vx: Float, vy: Float, vz: Float, dmg: Float,
         pierce: Int, radius: Float, life: Float,
         cr: Float, cg: Float, cb: Float,
-        homing: Boolean = false, explosiveRadius: Float = 0f, slowSeconds: Float = 0f
+        homing: Boolean = false, explosiveRadius: Float = 0f,
+        visualKind: Int = 0, hitStyle: Int = 0,
+        gravity: Float = 0f, bounce: Int = 0,
+        boomerang: Float = 0f, hazardType: Int = 0
     ) {
         for (i in 0 until MAX_PROJ) {
             if (!pActive[i]) {
@@ -4719,15 +5047,212 @@ class GameSimulation(
                 pFriendly[i] = friendly
                 pHoming[i] = homing
                 pExplosive[i] = explosiveRadius
-                pSlowSeconds[i] = slowSeconds
                 pX[i] = x; pY[i] = y; pZ[i] = z
                 pVx[i] = vx; pVy[i] = vy; pVz[i] = vz
                 pDmg[i] = dmg; pPierce[i] = pierce
                 pRadius[i] = radius; pLife[i] = life
                 pColorR[i] = cr; pColorG[i] = cg; pColorB[i] = cb
                 pLastHit[i] = -1
+                pVisualKind[i] = visualKind
+                pHitStyle[i] = hitStyle
+                pGravity[i] = gravity
+                pBounce[i] = bounce
+                pBoomerang[i] = boomerang
+                pHazardType[i] = hazardType
                 return
             }
+        }
+    }
+
+    internal fun spawnHitEffects(x: Float, y: Float, z: Float, hitStyle: Int, isCrit: Boolean) {
+        val cap = settings.quality.maxParticles
+        val countScale = if (isCrit) 1.5f else 1f
+        fun emit(kind: Int, n: Int, r: Float, g: Float, b: Float, spd: Float, sizeMin: Float, sizeSpan: Float, life: Float) {
+            repeat(n) {
+                val slot = 96 + (ptCursor % (cap - 96).coerceAtLeast(32))
+                ptCursor++
+                ptActive[slot] = true
+                ptKind[slot] = kind.toByte()
+                ptX[slot] = x; ptY[slot] = y; ptZ[slot] = z
+                if (kind == 7) {
+                    ptVx[slot] = 0f; ptVy[slot] = 0f; ptVz[slot] = 0f
+                } else {
+                    ptVx[slot] = (randFloat() - 0.5f) * spd * 2f
+                    ptVy[slot] = (randFloat() * 0.85f + 0.12f) * spd
+                    ptVz[slot] = (randFloat() - 0.5f) * spd * 2f
+                }
+                ptMaxLife[slot] = life
+                ptLife[slot] = life
+                ptSize[slot] = sizeMin + randFloat() * sizeSpan
+                ptR[slot] = r; ptG[slot] = g; ptB[slot] = b
+            }
+        }
+        when (hitStyle) {
+            1 -> { // Blood burst + heavy crimson ring
+                emit(1, (6 * countScale).toInt(), 0.72f, 0.06f, 0.08f, 7.5f, 0.11f, 0.12f, 0.58f)
+                if (isCrit) emit(7, 1, 2.2f, 0.24f, 0.35f, 0f, 1.3f, 0.2f, 0.32f)
+            }
+            2 -> { // Frost splinters + cyan mist ring
+                emit(5, (7 * countScale).toInt(), 0.68f, 2.25f, 2.45f, 7.8f, 0.14f, 0.14f, 0.64f)
+                emit(7, 1, 0.48f, 1.95f, 2.35f, 0f, 1.15f, 0.25f, 0.34f)
+            }
+            3 -> { // Lightning arcs + sparks
+                emit(6, (6 * countScale).toInt(), 0.45f, 2.05f, 2.55f, 12.5f, 0.14f, 0.15f, 0.26f)
+                emit(0, 3, 1.85f, 2.35f, 2.55f, 8.5f, 0.09f, 0.08f, 0.30f)
+            }
+            4 -> { // Void pulse ring + dark ash
+                emit(7, 1, 1.75f, 0.45f, 2.45f, 0f, 1.45f, 0.25f, 0.36f)
+                emit(4, (4 * countScale).toInt(), 0.24f, 0.08f, 0.38f, 4.2f, 0.22f, 0.18f, 0.62f)
+            }
+            5 -> { // Iron armor-shatter sparks + metal flakes + ring
+                emit(3, (6 * countScale).toInt(), 0.72f, 0.42f, 0.22f, 8.8f, 0.12f, 0.13f, 0.68f)
+                emit(0, 5, 2.4f, 1.55f, 0.55f, 10.2f, 0.10f, 0.10f, 0.34f)
+                if (isCrit) emit(7, 1, 2.45f, 1.35f, 0.38f, 0f, 1.6f, 0.2f, 0.30f)
+            }
+            6 -> { // Prism gold-amethyst scatter
+                emit(6, (5 * countScale).toInt(), 2.45f, 1.95f, 0.55f, 10.5f, 0.12f, 0.12f, 0.32f)
+                emit(7, 1, 2.35f, 1.85f, 0.65f, 0f, 1.15f, 0.2f, 0.28f)
+            }
+            else -> { // Classic fiery ember detonation
+                emit(0, (5 * countScale).toInt(), 2.35f, 1.25f, 0.32f, 7.6f, 0.11f, 0.11f, 0.42f)
+            }
+        }
+    }
+
+    internal fun triggerGuardBreak(idx: Int, bonusDmg: Float) {
+        if (idx !in 0 until MAX_ENEMIES || !eActive[idx] || eDissolve[idx] > 0f) return
+        val wasBroken = eStunTimer[idx] > 1.0f
+        eStunTimer[idx] = max(eStunTimer[idx], 2.4f)
+        eTelegraph[idx] = 0f
+        eStatus[idx] = eStatus[idx] or StatusFlags.STUNNED.bit
+        val phalanxMult = 1f + bestiaryTier(EnemyKind.IRON_PHALANX) * 0.15f
+        val perkMult = (if (shieldBreakerPerk) 1.5f else 1f) * (if (synIronBreaker) 1.45f else 1f)
+        val totalDmg = bonusDmg * phalanxMult * perkMult
+        if (!wasBroken) {
+            altFireCharge = min(1f, altFireCharge + if (synIronBreaker) 0.25f else 0.12f)
+            adjustSanity(4f)
+            audio.playParry()
+        }
+        spawnHitEffects(eX[idx], eY[idx], eZ[idx], hitStyle = 5, isCrit = true)
+        triggerRipple(eX[idx], eZ[idx], 2.35f, 1.45f, 0.42f, 1.15f)
+        if (hasArtifact(Artifact.CRYO_RELIQUARY)) {
+            spawnHitEffects(eX[idx], eY[idx], eZ[idx], hitStyle = 2, isCrit = true)
+            for (j in 0 until MAX_ENEMIES) {
+                if (!eActive[j] || eDissolve[j] > 0f) continue
+                if (hypot(eX[j] - eX[idx], eZ[j] - eZ[idx]) < 7.2f) {
+                    eSlowTimer[j] = max(eSlowTimer[j], 3.4f)
+                    eStatus[j] = eStatus[j] or StatusFlags.SLOWED.bit
+                }
+            }
+        }
+        if (synIronBreaker) {
+            for (j in 0 until MAX_ENEMIES) {
+                if (j == idx || !eActive[j] || eDissolve[j] > 0f) continue
+                if (hypot(eX[j] - eX[idx], eZ[j] - eZ[idx]) < 6.5f) {
+                    damageEnemy(j, totalDmg * 0.85f, isCrit = true)
+                }
+            }
+        }
+        damageEnemy(idx, totalDmg, isCrit = true)
+        if (!wasBroken && eDissolve[idx] == 0f) {
+            showSubtitle("PRZEŁAMANIE!", 1.2f)
+        }
+    }
+
+    internal fun spawnHazard(x: Float, z: Float, radius: Float, duration: Float, type: Int) {
+        var slot = -1
+        for (i in 0 until MAX_HAZARDS) {
+            if (!hActive[i]) { slot = i; break }
+        }
+        if (slot == -1) slot = nextEliteRandInt(MAX_HAZARDS)
+        hActive[slot] = true
+        hX[slot] = x
+        hZ[slot] = z
+        hRadius[slot] = radius
+        hTimer[slot] = duration
+        hAngle[slot] = randFloat() * 6.28f
+        hType[slot] = type
+    }
+
+    private fun updateHazards(dt: Float) {
+        for (i in 0 until MAX_HAZARDS) {
+            if (!hActive[i]) continue
+            hTimer[i] -= dt
+            if (hTimer[i] <= 0f) {
+                hActive[i] = false
+                continue
+            }
+            if (hypot(px - hX[i], pz - hZ[i]) < hRadius[i] && py < ArenaLayout.groundHeightAt(hX[i], hZ[i]) + 0.9f) {
+                if (dashTimer <= 0f) {
+                    hurtPlayer(hX[i], hZ[i], heavy = false)
+                }
+            }
+        }
+    }
+
+    internal fun spawnArenaUrns(resetAll: Boolean) {
+        val spots = listOf(
+            -21f to -8f,
+            21f to -8f,
+            -13f to 22f,
+            13f to 22f,
+            -25f to 4f,
+            25f to 4f
+        )
+        var spawnedOnWave = 0
+        for (u in 0 until min(MAX_URNS, spots.size)) {
+            if (!resetAll && urnActive[u]) continue
+            if (!resetAll && spawnedOnWave >= 2) break
+            val (rawX, rawZ) = spots[u]
+            val (ux, uz) = resolvePointOutOfCover(rawX, 0f, rawZ, 0.9f)
+            urnActive[u] = true
+            urnX[u] = ux
+            urnZ[u] = uz
+            urnY[u] = ArenaLayout.groundHeightAt(ux, uz)
+            urnMaxHp[u] = 40f
+            urnHp[u] = 40f
+            urnHitFlash[u] = 0f
+            spawnedOnWave++
+        }
+    }
+
+    private fun updateUrns(dt: Float) {
+        for (u in 0 until MAX_URNS) {
+            if (urnHitFlash[u] > 0f) urnHitFlash[u] = max(0f, urnHitFlash[u] - dt * 5f)
+        }
+    }
+
+    internal fun damageUrn(idx: Int, dmg: Float) {
+        if (idx !in 0 until MAX_URNS || !urnActive[idx]) return
+        urnHp[idx] -= dmg
+        urnHitFlash[idx] = 1f
+        hitMarker = max(hitMarker, 0.55f)
+        spawnDebrisBurst(urnX[idx], urnY[idx] + 0.8f, urnZ[idx], 4, kind = 3, speed = 5.2f)
+        if (urnHp[idx] <= 0f) {
+            urnActive[idx] = false
+            val sealActive = hasArtifact(Artifact.BLOOD_URN_SEAL)
+            val miteBonus = 1f + bestiaryTier(EnemyKind.CINDER_MITE) * 0.06f
+            val baseRad = 8.2f * miteBonus * (if (sealActive) 1.4f else 1f)
+            val blastDmg = (92f + wave * 18f) * dmgMult * (if (sealActive) 1.4f else 1f) * (if (synUrnPyromancy) 2f else 1f)
+            triggerRipple(urnX[idx], urnZ[idx], 2.25f, 0.35f, 0.25f, 1.45f)
+            spawnDecal(urnX[idx], urnZ[idx], 3.2f, 1f)
+            spawnHitEffects(urnX[idx], urnY[idx] + 0.9f, urnZ[idx], hitStyle = 1, isCrit = true)
+            spawnHitEffects(urnX[idx], urnY[idx] + 0.9f, urnZ[idx], hitStyle = 0, isCrit = true)
+            audio.playEnemyDeath(stereoPan(urnX[idx], urnZ[idx]), true)
+            for (e in 0 until MAX_ENEMIES) {
+                if (!eActive[e] || eDissolve[e] > 0f) continue
+                if (hypot(eX[e] - urnX[idx], eZ[e] - urnZ[idx]) <= baseRad) {
+                    if (synUrnPyromancy) {
+                        eMarkTimer[e] = max(eMarkTimer[e], 4.5f)
+                        eStatus[e] = eStatus[e] or StatusFlags.MARKED.bit
+                    }
+                    damageEnemy(e, blastDmg, isCrit = true)
+                }
+            }
+            adjustSanity(if (sealActive) 14f else 6f)
+            if (synUrnPyromancy) ultCharge = min(1f, ultCharge + 0.10f)
+            spawnGem(urnX[idx], urnY[idx] + 0.8f, urnZ[idx], 99)
+            showSubtitle("URNA KRWI ROZBITA!", 1.35f)
         }
     }
 
@@ -4808,7 +5333,6 @@ class GameSimulation(
     private fun resetPools() {
         eActive.fill(false)
         pActive.fill(false)
-        pSlowSeconds.fill(0f)
         gActive.fill(false)
         relActive.fill(false)
         dnActive.fill(false)
@@ -4816,6 +5340,7 @@ class GameSimulation(
         decAlpha.fill(0f)
         hActive.fill(false)
         totemActive.fill(false)
+        urnActive.fill(false)
         phActive.fill(false)
         activePhantomCount = 0
         worldEventLabel = ""

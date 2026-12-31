@@ -1,6 +1,5 @@
 package com.example.ember.ui
 
-import android.opengl.GLSurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -22,6 +21,7 @@ import com.example.ember.data.ProfileStore
 import com.example.ember.game.GameSimulation
 import com.example.ember.game.GyroscopeController
 import com.example.ember.gfx.EmberRenderer
+import com.example.ember.gfx.EmberTextureView
 import com.example.ember.model.GameMode
 import com.example.ember.model.GameSettings
 import com.example.ember.model.HudSnapshot
@@ -31,7 +31,7 @@ import com.example.ember.model.MetaUpgrade
 fun EmberGameScreen() {
     val context = LocalContext.current
     val profileStore = remember { ProfileStore(context) }
-    var profile by remember { mutableStateOf(profileStore.loadOrDetect()) }
+    var profile by remember { mutableStateOf(profileStore.loadOrDetect(persistIfNew = false)) }
     var snap by remember { mutableStateOf(HudSnapshot()) }
 
     val audio = remember { AudioEngine3D() }
@@ -84,23 +84,31 @@ fun EmberGameScreen() {
 
     val glViewHolder = remember {
         object {
-            var view: GLSurfaceView? = null
+            var view: EmberTextureView? = null
             var wasPaused = false
         }
     }
 
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(450L)
+        kotlinx.coroutines.delay(180L)
+        audio.setPaused(glViewHolder.wasPaused || sim.mode == GameMode.PAUSED || sim.mode == GameMode.CHOICE)
+        audio.start()
+        if (!glViewHolder.wasPaused && profile.settings.gyroEnabled && gyroController.hasGyro) {
+            gyroController.start()
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val file = java.io.File(context.filesDir, "ember_profile.json")
+            if (!file.exists()) {
+                profileStore.save(profile, keepBackup = false)
+            }
+        }
+        kotlinx.coroutines.delay(350L)
         narrator.warmUp()
     }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
-        audio.start()
-        if (profile.settings.gyroEnabled && gyroController.hasGyro) {
-            gyroController.start()
-        }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
@@ -129,7 +137,7 @@ fun EmberGameScreen() {
             gyroController.stop()
             narrator.shutdown()
             audio.stop()
-            glViewHolder.view?.queueEvent { renderer.release() }
+            glViewHolder.view?.shutdown()
         }
     }
 
@@ -200,13 +208,8 @@ fun EmberGameScreen() {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                GLSurfaceView(ctx).apply {
-                    setEGLContextClientVersion(3)
-                    setEGLConfigChooser(8, 8, 8, 8, 24, 0)
-                    preserveEGLContextOnPause = true
-                    setRenderer(renderer)
-                    renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                    glViewHolder.view = this
+                EmberTextureView(ctx, renderer).also {
+                    glViewHolder.view = it
                 }
             },
             update = { view ->

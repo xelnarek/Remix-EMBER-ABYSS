@@ -1,7 +1,6 @@
 package com.example.ember.gfx
 
 import android.opengl.GLES30
-import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.ember.game.GameSimulation
 import com.example.ember.model.ArenaLayout
@@ -15,8 +14,6 @@ import com.example.ember.model.HudSnapshot
 import com.example.ember.model.ObstacleKind
 import com.example.ember.model.QualityPreset
 import com.example.ember.model.bossIntroSpec
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.cos
@@ -24,36 +21,10 @@ import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.tan
 
-class GlProgram(vsSrc: String, fsSrc: String) {
-    val id: Int
-
-    init {
-        val vs = compile(GLES30.GL_VERTEX_SHADER, vsSrc)
-        val fs = compile(GLES30.GL_FRAGMENT_SHADER, fsSrc)
-        id = GLES30.glCreateProgram()
-        GLES30.glAttachShader(id, vs)
-        GLES30.glAttachShader(id, fs)
-        GLES30.glLinkProgram(id)
-        GLES30.glDeleteShader(vs)
-        GLES30.glDeleteShader(fs)
-    }
-
-    fun use() = GLES30.glUseProgram(id)
-    fun loc(name: String) = GLES30.glGetUniformLocation(id, name)
-    fun release() = GLES30.glDeleteProgram(id)
-
-    private fun compile(type: Int, src: String): Int {
-        val s = GLES30.glCreateShader(type)
-        GLES30.glShaderSource(s, src)
-        GLES30.glCompileShader(s)
-        return s
-    }
-}
-
 class EmberRenderer(
     private val sim: GameSimulation,
     private val onSnapshot: (HudSnapshot) -> Unit
-) : GLSurfaceView.Renderer {
+) : EmberRenderHostCallback {
 
     private var meshes: MeshLibrary? = null
     private var textures: PbrTextureSet? = null
@@ -125,34 +96,38 @@ class EmberRenderer(
     private var projOutX = 0f
     private var projOutY = 0f
 
-    // Async procedural texture state (keeps Frame 0 < 50ms for SurfaceSyncGroup)
+    // Async procedural texture state
     @Volatile private var pendingRawTextures: RawPbrTextures? = null
     @Volatile private var pendingTexSize = 0
     @Volatile private var bakingInFlight = false
     @Volatile private var targetsDirty = false
     private var bakeScheduled = false
-    private var firstFramesLeft = 3
+    private var warmupClearFrames = 2
     private var programInitStep = 0
+    private val framePlan = MutableRenderPassPlan()
 
-    // Timing & FPS cap
+    // Timing & FPS estimation
     private var lastFrameNs = 0L
     private var fpsAccum = 0
     private var fpsTimer = 0f
     private var fpsEstimate = 60
 
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+    override fun targetFpsCap(): Int =
+        RenderPassPolicy.computeEffectiveFpsCap(sim.mode, sim.settings.fpsCap)
+
+    override fun onContextCreated() {
         val exts = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
         hasFloatBuffer = exts.contains("EXT_color_buffer_float") || exts.contains("EXT_color_buffer_half_float")
 
         meshes = MeshLibrary()
         currentPreset = sim.settings.quality
-        // Upload instant 4x4 placeholder so Frame 0 completes immediately without SurfaceSyncGroup timeout
+        // Upload instant 4x4 placeholder so Frame 0 completes immediately
         textures = ProceduralTextures.bakePlaceholder()
         bakedTexSize = 0
         bakeScheduled = false
         targetsDirty = true
 
-        // Defer GLSL program compilation until after Frame 0 swaps so SurfaceSyncGroup never times out
+        // Defer GLSL program compilation across frames for fast responsive startup
         progShadow = null
         progSky = null
         progFloor = null
@@ -170,24 +145,27 @@ class EmberRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         GLES30.glCullFace(GLES30.GL_BACK)
-        firstFramesLeft = 3
+        warmupClearFrames = 2
         lastFrameNs = System.nanoTime()
     }
 
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+    override fun onViewportChanged(width: Int, height: Int) {
         screenW = width.coerceAtLeast(1)
         screenH = height.coerceAtLeast(1)
         targetsDirty = true
+        if (programInitStep < 12) {
+            warmupClearFrames = max(warmupClearFrames, 1)
+        }
     }
 
-    override fun onDrawFrame(gl: GL10?) {
+    override fun onRenderFrame() {
         val nowNs = System.nanoTime()
         val dt = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
         lastFrameNs = nowNs
 
-        // Guarantee Frame 0 swaps instantaneously to avoid SurfaceSyncGroup 1000ms timeout
-        if (firstFramesLeft == 3) {
-            firstFramesLeft = 2
+        // Guarantee initial frames clear cleanly while EGL finishes settling
+        if (warmupClearFrames > 0) {
+            warmupClearFrames--
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(0, 0, screenW, screenH)
             GLES30.glClearColor(0.027f, 0.024f, 0.039f, 1f)
@@ -198,23 +176,31 @@ class EmberRenderer(
         if (targetsDirty) {
             targetsDirty = false
             rebuildRenderTargets()
-        }
-
-        if (!bakeScheduled) {
-            bakeScheduled = true
-            scheduleTextureBake(currentPreset.textureSize)
-        }
-
-        // Incrementally compile GLSL programs & procedural meshes across subsequent frames
-        val meshesPending = meshes?.isReady == false
-        if (programInitStep < 12 || meshesPending) {
-            if (programInitStep < 12) compileNextPrograms(3)
-            if (meshesPending) meshes?.initNextBatch(8)
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(0, 0, screenW, screenH)
             GLES30.glClearColor(0.027f, 0.024f, 0.039f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
             return
+        }
+
+        // Incrementally compile 1 GLSL program or 3 procedural meshes per frame so GLThread stays responsive
+        val meshesPending = meshes?.isReady == false
+        if (programInitStep < 12 || meshesPending) {
+            if (programInitStep < 12) {
+                compileNextPrograms(1)
+            } else if (meshesPending) {
+                meshes?.initNextBatch(3)
+            }
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, screenW, screenH)
+            GLES30.glClearColor(0.027f, 0.024f, 0.039f, 1f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+            return
+        }
+
+        if (!bakeScheduled) {
+            bakeScheduled = true
+            scheduleTextureBake(currentPreset.textureSize)
         }
 
         // Apply async baked PBR textures once ready (single fast GL upload)
@@ -270,26 +256,60 @@ class EmberRenderer(
             else -> (sim.activeStage.actNumber - 1).coerceIn(0, 2).toFloat()
         }
         val fogMul = (0.55f + sim.settings.fogDensity * 0.85f).coerceIn(0.45f, 1.55f)
-        val actLightR = when (actTheme.toInt()) { 1 -> 1.04f; 2 -> 0.72f; else -> 0.76f }
-        val actLightG = when (actTheme.toInt()) { 1 -> 0.68f; 2 -> 0.78f; else -> 0.78f }
-        val actLightB = when (actTheme.toInt()) { 1 -> 0.52f; 2 -> 0.96f; else -> 0.84f }
-        val lightR = lerp3(actLightR, 0.96f, 1.14f, arc)
-        val lightG = lerp3(actLightG, 0.70f, 0.42f, arc)
-        val lightB = lerp3(actLightB, 0.60f, 0.40f, arc)
-        val actFogR = when (actTheme.toInt()) { 1 -> 0.036f; 2 -> 0.014f; else -> 0.018f }
-        val actFogG = when (actTheme.toInt()) { 1 -> 0.018f; 2 -> 0.020f; else -> 0.022f }
-        val actFogB = when (actTheme.toInt()) { 1 -> 0.016f; 2 -> 0.036f; else -> 0.028f }
+        val actLightR = when (actTheme.toInt()) { 1 -> 1.08f; 2 -> 0.74f; else -> 0.72f }
+        val actLightG = when (actTheme.toInt()) { 1 -> 0.66f; 2 -> 0.74f; else -> 0.80f }
+        val actLightB = when (actTheme.toInt()) { 1 -> 0.48f; 2 -> 1.04f; else -> 0.90f }
+        val lightR = lerp3(actLightR, 0.98f, 1.16f, arc)
+        val lightG = lerp3(actLightG, 0.68f, 0.42f, arc)
+        val lightB = lerp3(actLightB, 0.62f, 0.44f, arc)
+        val actFogR = when (actTheme.toInt()) { 1 -> 0.038f; 2 -> 0.020f; else -> 0.017f }
+        val actFogG = when (actTheme.toInt()) { 1 -> 0.018f; 2 -> 0.018f; else -> 0.024f }
+        val actFogB = when (actTheme.toInt()) { 1 -> 0.018f; 2 -> 0.044f; else -> 0.034f }
         val fogR = lerp3(actFogR, 0.034f, 0.050f, arc) * fogMul
-        val fogG = lerp3(actFogG, 0.022f, 0.018f, arc) * fogMul
-        val fogB = lerp3(actFogB, 0.026f, 0.024f, arc) * fogMul
+        val fogG = lerp3(actFogG, 0.021f, 0.018f, arc) * fogMul
+        val fogB = lerp3(actFogB, 0.030f, 0.028f, arc) * fogMul
         val isCathedral = sim.settings.arena == ArenaType.CATHEDRAL
+
+        val shakeScale = if (sim.settings.reducedShake) 0.22f else 1f
+        val critScale = if (sim.settings.reducedShake) 0.42f else 1f
+        val rawImpact = sim.weaponImpactIntensity.coerceIn(0f, 1.4f)
+        val rawFire = sim.weaponFirePulse.coerceIn(0f, 1.5f)
+        val impactScaled = rawImpact * shakeScale
+        val fireScaled = rawFire * shakeScale
+        val fireCaScaled = sim.weaponFireAberration.coerceIn(0f, 1.25f) * shakeScale
+        val hasDistortion = RenderPassPolicy.hasActiveDistortion(
+            impactScaled = impactScaled,
+            fireScaled = fireScaled,
+            fireCaScaled = fireCaScaled,
+            shockwaveDistort = sim.shockwaveDistort * shakeScale,
+            chromaticAberration = sim.chromaticAberration * shakeScale,
+            criticalHealthIntensity = sim.criticalHealthIntensity * critScale,
+            heavyDamageDistort = sim.heavyDamageDistort * shakeScale,
+            speedPulse = sim.speedPulse * shakeScale,
+            perfectDashFlash = sim.perfectDashFlash,
+            madnessIntensity = sim.madnessIntensity,
+            phantomPulse = sim.phantomPulse
+        )
+        RenderPassPolicy.computeInto(
+            out = framePlan,
+            mode = sim.mode,
+            preset = currentPreset,
+            autoResolution = currentAutoRes,
+            maxBloomMips = maxBloomMips,
+            chromaticEnabled = sim.settings.chromaticAberrationEnabled,
+            hasActiveDistortion = hasDistortion,
+            userFpsCap = sim.settings.fpsCap
+        )
+        if (framePlan.shadowSize != activeShadowSize) {
+            ensureShadowTarget(framePlan.shadowSize)
+        }
 
         // PASS 1: Wide 44-unit Shadow Depth Pass covering enlarged arena + cover props
         Matrix.setLookAtM(lightViewM, 0, 22f, 44f, 20f, 0f, 0f, 0f, 0f, 1f, 0f)
         Matrix.orthoM(lightProjM, 0, -45f, 45f, -45f, 45f, 4f, 110f)
         Matrix.multiplyMM(lightVP, 0, lightProjM, 0, lightViewM, 0)
 
-        if (sim.mode != GameMode.CODEX && activeShadowSize > 0 && shadowFbo != 0) {
+        if (activeShadowSize > 0 && shadowFbo != 0) {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFbo)
             GLES30.glViewport(0, 0, activeShadowSize, activeShadowSize)
             GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
@@ -347,14 +367,6 @@ class EmberRenderer(
             }
         }
 
-        val shakeScale = if (sim.settings.reducedShake) 0.22f else 1f
-        val critScale = if (sim.settings.reducedShake) 0.42f else 1f
-        val rawImpact = sim.weaponImpactIntensity.coerceIn(0f, 1.4f)
-        val rawFire = sim.weaponFirePulse.coerceIn(0f, 1.5f)
-        val impactScaled = rawImpact * shakeScale
-        val fireScaled = rawFire * shakeScale
-        val fireCaScaled = sim.weaponFireAberration.coerceIn(0f, 1.25f) * shakeScale
-
         // Weapon barrel muzzle UV in GL screen space (origin bottom-left)
         val muzUvX = if (aspect >= 1f) 0.72f else 0.76f
         val muzUvY = if (aspect >= 1f) 0.24f else 0.28f
@@ -368,10 +380,9 @@ class EmberRenderer(
             }
         }
 
-        // PASS 3: Enhanced Dual-Kawase Bloom Pyramid
+        // PASS 3: Conditional Dual-Kawase Bloom Pyramid
         // (9-tap Karis HDR prefilter -> 5-tap Downsample -> 8-tap Anamorphic Tent Upsample w/ Spectral Drift)
-        val maxMips = if (currentAutoRes) minOf(4, maxBloomMips) else maxBloomMips
-        val bloomMips = if (currentPreset.bloomPasses <= 0) 0 else (currentPreset.bloomPasses + 1).coerceIn(2, maxMips)
+        val bloomMips = framePlan.bloomMips
         val fireBloomEnergy = (rawFire * 0.65f + rawImpact * 0.85f).coerceIn(0f, 1.4f)
         if (bloomMips > 0 && bloomDownFbos[0] != 0 && bloomUpFbos[0] != 0) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
@@ -423,10 +434,10 @@ class EmberRenderer(
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         }
 
-        // PASS 4: Linear HDR Dual-Origin Cosmic-Horror Chromatic Aberration & Shockwave Pass
+        // PASS 4: Conditional Linear HDR Dual-Origin Cosmic-Horror Chromatic Aberration & Shockwave Pass
         var finalSceneTex = sceneColorTex
         val caProg = progChromatic
-        if (caProg != null && caFbo != 0) {
+        if (framePlan.runChromaticPass && caProg != null && caFbo != 0) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, caFbo)
             GLES30.glViewport(0, 0, renderW, renderH)
@@ -497,7 +508,7 @@ class EmberRenderer(
         )
         GLES30.glUniform1f(
             comp.loc("uBloomStrength"),
-            if (bloomMips > 0) 0.22f + sim.bloodEmber * 0.08f + impactScaled * 0.16f + fireScaled * 0.10f else 0f
+            if (bloomMips > 0) 0.18f + sim.bloodEmber * 0.07f + impactScaled * 0.13f + fireScaled * 0.08f else 0f
         )
         GLES30.glUniform1f(comp.loc("uWeaponImpact"), impactScaled)
         GLES30.glUniform1f(comp.loc("uWeaponFire"), fireScaled)
@@ -602,6 +613,11 @@ class EmberRenderer(
                         EnemyKind.HARPOONER -> 2.05f
                         EnemyKind.GATEKEEPER -> 4.25f
                         EnemyKind.ARCHON -> 3.95f
+                        EnemyKind.CINDER_MITE -> 1.15f
+                        EnemyKind.ASH_MARKSMAN -> 2.15f
+                        EnemyKind.IRON_PHALANX -> 2.65f
+                        EnemyKind.PLAGUE_CENSER -> 2.25f
+                        EnemyKind.EXECUTIONER -> 3.35f
                     }
                     if (projectWorldToScreen(sim.eX[i], sim.eY[i] + topOffset, sim.eZ[i])) {
                         val affix = EliteAffix.entries.getOrElse(sim.eElite[i]) { EliteAffix.NONE }
@@ -641,26 +657,11 @@ class EmberRenderer(
             onSnapshot(
                 sim.buildSnapshot(
                     fpsEstimate = fpsEstimate,
-                    hdrActive = sim.settings.hdrEnabled && hasFloatBuffer,
+                    hdrActive = RenderPassPolicy.isHdrActive(hasFloatBuffer, sim.settings.hdrEnabled),
                     damageNumbers = dmgNumbers,
                     enemyMarkers = markers
                 )
             )
-        }
-
-        // Respect user FPS limit (skip sleep on first frames so SurfaceSyncGroup finishes instantly)
-        if (firstFramesLeft > 0) {
-            firstFramesLeft--
-        } else {
-            val cap = sim.settings.fpsCap.fps
-            if (cap > 0) {
-                val targetNs = 1_000_000_000L / cap
-                val elapsed = System.nanoTime() - nowNs
-                val remainMs = (targetNs - elapsed) / 1_000_000L
-                if (remainMs > 1L) {
-                    runCatching { Thread.sleep(remainMs) }
-                }
-            }
         }
     }
 
@@ -713,7 +714,7 @@ class EmberRenderer(
                 bakingInFlight = false
             }
         }, "EmberTexBake").apply {
-            priority = Thread.NORM_PRIORITY - 1
+            priority = Thread.MIN_PRIORITY
             isDaemon = true
             start()
         }
@@ -741,12 +742,21 @@ class EmberRenderer(
         // Enemies cast sharp shadows across the 24-unit basalt platform
         for (i in 0 until GameSimulation.MAX_ENEMIES) {
             if (!sim.eActive[i] || sim.eDissolve[i] > 0.5f) continue
+            val kind = sim.eKind[i]
+            val sScale = when (kind) {
+                EnemyKind.EXECUTIONER.id -> 1.38f
+                EnemyKind.IRON_PHALANX.id -> 1.24f
+                EnemyKind.PLAGUE_CENSER.id -> 1.12f
+                EnemyKind.CINDER_MITE.id -> 0.68f
+                else -> 1f
+            }
             Matrix.setIdentityM(modelM, 0)
             Matrix.translateM(modelM, 0, sim.eX[i], sim.eY[i], sim.eZ[i])
             Matrix.rotateM(modelM, 0, Math.toDegrees(sim.eYaw[i].toDouble()).toFloat(), 0f, 1f, 0f)
+            if (sScale != 1f) Matrix.scaleM(modelM, 0, sScale, sScale, sScale)
             Matrix.multiplyMM(lightMVP, 0, lightVP, 0, modelM, 0)
             GLES30.glUniformMatrix4fv(locMvp, 1, false, lightMVP, 0)
-            when (sim.eKind[i]) {
+            when (kind) {
                 EnemyKind.SQUID.id -> lib.squid.draw()
                 EnemyKind.SPIDER.id -> lib.spider.draw()
                 EnemyKind.ORACLE.id -> lib.oracle.draw()
@@ -764,6 +774,11 @@ class EmberRenderer(
                 EnemyKind.RIFTWEAVER.id -> lib.riftweaver.draw()
                 EnemyKind.HARPOONER.id -> lib.harpooner.draw()
                 EnemyKind.GATEKEEPER.id -> lib.gatekeeper.draw()
+                EnemyKind.CINDER_MITE.id -> lib.cinderMite.draw()
+                EnemyKind.ASH_MARKSMAN.id -> lib.ashMarksman.draw()
+                EnemyKind.IRON_PHALANX.id -> lib.ironPhalanx.draw()
+                EnemyKind.PLAGUE_CENSER.id -> lib.plagueCenser.draw()
+                EnemyKind.EXECUTIONER.id -> lib.executioner.draw()
                 else -> lib.archon.draw()
             }
         }
@@ -805,6 +820,15 @@ class EmberRenderer(
             Matrix.multiplyMM(lightMVP, 0, lightVP, 0, modelM, 0)
             GLES30.glUniformMatrix4fv(locMvp, 1, false, lightMVP, 0)
             lib.ossuaryTotem.draw()
+        }
+        // Volatile Blood Urns cast grounded shadows
+        for (u in 0 until GameSimulation.MAX_URNS) {
+            if (!sim.urnActive[u]) continue
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, sim.urnX[u], sim.urnY[u], sim.urnZ[u])
+            Matrix.multiplyMM(lightMVP, 0, lightVP, 0, modelM, 0)
+            GLES30.glUniformMatrix4fv(locMvp, 1, false, lightMVP, 0)
+            lib.reliquaryUrn.draw()
         }
         if (sim.settings.arena == ArenaType.ECLIPSE_ALTAR) {
             for (a in sim.pylonAngles) {
@@ -851,11 +875,12 @@ class EmberRenderer(
         GLES30.glUniformMatrix4fv(fl.loc("uViewProj"), 1, false, viewProjM, 0)
         GLES30.glUniformMatrix4fv(fl.loc("uLightMVP"), 1, false, lightMVP, 0)
         GLES30.glUniform3f(fl.loc("uCamPos"), sim.camX, sim.camY, sim.camZ)
-        GLES30.glUniform3f(fl.loc("uLightDir"), 0.42f, 0.85f, 0.32f)
+        GLES30.glUniform3f(fl.loc("uLightDir"), 0.415f, 0.830f, 0.377f)
         GLES30.glUniform3f(fl.loc("uLightColor"), lR, lG, lB)
         GLES30.glUniform3f(fl.loc("uFogColor"), fR, fG, fB)
         GLES30.glUniform1f(fl.loc("uTime"), sim.menuOrbitTime)
         GLES30.glUniform1f(fl.loc("uArc"), arc)
+        GLES30.glUniform1f(fl.loc("uActTheme"), actIndex.toFloat())
         GLES30.glUniform1f(fl.loc("uArenaRadius"), GameSimulation.ARENA_RADIUS)
         GLES30.glUniform1i(fl.loc("uParallaxSteps"), currentPreset.parallaxSteps)
         GLES30.glUniform1i(fl.loc("uUseShadow"), if (activeShadowSize > 0) 1 else 0)
@@ -906,7 +931,7 @@ class EmberRenderer(
         ar.use()
         GLES30.glUniformMatrix4fv(ar.loc("uViewProj"), 1, false, viewProjM, 0)
         GLES30.glUniform3f(ar.loc("uCamPos"), sim.camX, sim.camY, sim.camZ)
-        GLES30.glUniform3f(ar.loc("uLightDir"), 0.42f, 0.85f, 0.32f)
+        GLES30.glUniform3f(ar.loc("uLightDir"), 0.415f, 0.830f, 0.377f)
         GLES30.glUniform3f(ar.loc("uLightColor"), lR, lG, lB)
         GLES30.glUniform3f(ar.loc("uFogColor"), fR, fG, fB)
         GLES30.glUniform1f(ar.loc("uTime"), sim.menuOrbitTime)
@@ -1060,6 +1085,22 @@ class EmberRenderer(
             lib.ossuaryTotem.draw()
         }
 
+        // Destructible Volatile Blood Urns (ribbed crimson vessels that detonate on shot)
+        for (u in 0 until GameSimulation.MAX_URNS) {
+            if (!sim.urnActive[u]) continue
+            val pulse = 0.65f + 0.35f * sin(sim.menuOrbitTime * 5.2f + u * 1.15f)
+            val flash = sim.urnHitFlash[u]
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, sim.urnX[u], sim.urnY[u], sim.urnZ[u])
+            Matrix.rotateM(modelM, 0, u * 60f, 0f, 1f, 0f)
+            GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+            GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
+            GLES30.glUniform3f(ar.loc("uTint"), 0.34f + flash * 0.45f, 0.12f + flash * 0.25f, 0.13f + flash * 0.20f)
+            GLES30.glUniform3f(ar.loc("uEmissive"), (0.85f + flash * 1.5f) * pulse, 0.16f + flash * 0.7f, 0.06f)
+            GLES30.glUniform1f(ar.loc("uMetallic"), 0.68f)
+            lib.reliquaryUrn.draw()
+        }
+
         // 4 Arcane Pylons in ECLIPSE_ALTAR arena
         if (sim.settings.arena == ArenaType.ECLIPSE_ALTAR) {
             val pPulse = if (sim.pylonBoostActive) 0.90f else 0.38f + 0.14f * sin(sim.menuOrbitTime * 3.4f)
@@ -1129,7 +1170,7 @@ class EmberRenderer(
         en.use()
         GLES30.glUniformMatrix4fv(en.loc("uViewProj"), 1, false, viewProjM, 0)
         GLES30.glUniform3f(en.loc("uCamPos"), sim.camX, sim.camY, sim.camZ)
-        GLES30.glUniform3f(en.loc("uLightDir"), 0.42f, 0.85f, 0.32f)
+        GLES30.glUniform3f(en.loc("uLightDir"), 0.415f, 0.830f, 0.377f)
         GLES30.glUniform3f(en.loc("uFogColor"), fR, fG, fB)
         GLES30.glUniform1f(en.loc("uTime"), sim.menuOrbitTime)
         uploadDynamicLights(en, zero = false)
@@ -1144,8 +1185,13 @@ class EmberRenderer(
             val scale = when {
                 kind == EnemyKind.ARCHON.id -> 1.18f + if (sim.eBossPhase[i] == 2) 0.12f else 0f
                 kind == EnemyKind.GATEKEEPER.id -> 1.28f + if (sim.eBossPhase[i] == 2) 0.10f else 0f
+                kind == EnemyKind.EXECUTIONER.id -> 1.38f
+                kind == EnemyKind.IRON_PHALANX.id -> 1.24f
                 kind == EnemyKind.HERALD.id || kind == EnemyKind.MATRIARCH.id || kind == EnemyKind.INQUISITOR.id -> 1.16f
+                kind == EnemyKind.PLAGUE_CENSER.id -> 1.12f
                 kind == EnemyKind.JUGGERNAUT.id -> if (elite != EliteAffix.NONE) 1.22f else 1.08f
+                kind == EnemyKind.ASH_MARKSMAN.id -> if (elite != EliteAffix.NONE) 1.20f else 1.05f
+                kind == EnemyKind.CINDER_MITE.id -> if (elite != EliteAffix.NONE) 0.85f else 0.68f
                 elite != EliteAffix.NONE -> 1.22f
                 else -> 1.0f
             }
@@ -1195,6 +1241,11 @@ class EmberRenderer(
                 EnemyKind.RIFTWEAVER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.16f, 0.20f) // Basalt carapace
                 EnemyKind.HARPOONER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.20f, 0.19f) // Chain iron
                 EnemyKind.GATEKEEPER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.16f, 0.18f, 0.19f) // Dark gate iron
+                EnemyKind.CINDER_MITE.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.13f, 0.10f) // Charred ember chitin
+                EnemyKind.ASH_MARKSMAN.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.30f, 0.27f, 0.25f) // Bleached ash shroud & rail
+                EnemyKind.IRON_PHALANX.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.21f, 0.20f, 0.22f) // Riveted tower-shield iron
+                EnemyKind.PLAGUE_CENSER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.20f, 0.23f, 0.18f) // Verdigris patinated brass
+                EnemyKind.EXECUTIONER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.11f, 0.12f) // Blood-soaked executioner plate
                 else -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.14f, 0.13f)
             }
             val isIntroFocus = sim.mode == GameMode.CUTSCENE_BOSS && i == sim.bossCutsceneFocusIdx
@@ -1236,6 +1287,11 @@ class EmberRenderer(
                     EnemyKind.RIFTWEAVER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.48f * rimBoost, 0.30f * rimBoost, 0.62f * rimBoost)
                     EnemyKind.HARPOONER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.44f * rimBoost, 0.56f * rimBoost, 0.60f * rimBoost)
                     EnemyKind.GATEKEEPER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.34f * rimBoost, 0.58f * rimBoost, 0.68f * rimBoost)
+                    EnemyKind.CINDER_MITE.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.92f * rimBoost, 0.38f * rimBoost, 0.12f * rimBoost)
+                    EnemyKind.ASH_MARKSMAN.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.42f * rimBoost, 0.74f * rimBoost, 0.88f * rimBoost)
+                    EnemyKind.IRON_PHALANX.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.78f * rimBoost, 0.62f * rimBoost, 0.32f * rimBoost)
+                    EnemyKind.PLAGUE_CENSER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.48f * rimBoost, 0.84f * rimBoost, 0.38f * rimBoost)
+                    EnemyKind.EXECUTIONER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.92f * rimBoost, 0.16f * rimBoost, 0.24f * rimBoost)
                     else -> GLES30.glUniform3f(en.loc("uRimColor"), 0.64f * rimBoost, 0.36f * rimBoost, 0.18f * rimBoost)
                 }
             }
@@ -1264,6 +1320,11 @@ class EmberRenderer(
                 EnemyKind.RIFTWEAVER.id -> lib.riftweaver.draw()
                 EnemyKind.HARPOONER.id -> lib.harpooner.draw()
                 EnemyKind.GATEKEEPER.id -> lib.gatekeeper.draw()
+                EnemyKind.CINDER_MITE.id -> lib.cinderMite.draw()
+                EnemyKind.ASH_MARKSMAN.id -> lib.ashMarksman.draw()
+                EnemyKind.IRON_PHALANX.id -> lib.ironPhalanx.draw()
+                EnemyKind.PLAGUE_CENSER.id -> lib.plagueCenser.draw()
+                EnemyKind.EXECUTIONER.id -> lib.executioner.draw()
                 else -> lib.archon.draw()
             }
         }
@@ -1311,8 +1372,9 @@ class EmberRenderer(
 
             val kind = sim.phKind[i]
             val baseScale = when (kind) {
-                EnemyKind.ARCHON.id, EnemyKind.GATEKEEPER.id, EnemyKind.SERAPH.id -> 1.34f
-                EnemyKind.HERALD.id, EnemyKind.MATRIARCH.id, EnemyKind.INQUISITOR.id, EnemyKind.JUGGERNAUT.id -> 1.22f
+                EnemyKind.ARCHON.id, EnemyKind.GATEKEEPER.id, EnemyKind.SERAPH.id, EnemyKind.EXECUTIONER.id -> 1.34f
+                EnemyKind.HERALD.id, EnemyKind.MATRIARCH.id, EnemyKind.INQUISITOR.id, EnemyKind.JUGGERNAUT.id, EnemyKind.IRON_PHALANX.id, EnemyKind.PLAGUE_CENSER.id -> 1.22f
+                EnemyKind.CINDER_MITE.id -> 0.85f
                 else -> 1.12f
             }
             val twitchJitter = if (dissolving) 0.28f else 0.14f
@@ -1352,6 +1414,11 @@ class EmberRenderer(
                 EnemyKind.SERAPH.id -> lib.seraph.draw()
                 EnemyKind.ORACLE.id -> lib.oracle.draw()
                 EnemyKind.JUGGERNAUT.id -> lib.juggernaut.draw()
+                EnemyKind.ASH_MARKSMAN.id -> lib.ashMarksman.draw()
+                EnemyKind.IRON_PHALANX.id -> lib.ironPhalanx.draw()
+                EnemyKind.PLAGUE_CENSER.id -> lib.plagueCenser.draw()
+                EnemyKind.EXECUTIONER.id -> lib.executioner.draw()
+                EnemyKind.CINDER_MITE.id -> lib.cinderMite.draw()
                 else -> lib.wraith.draw()
             }
         }
@@ -1423,6 +1490,16 @@ class EmberRenderer(
                 else -> GLES30.glUniform4f(locCol, 2.15f * pulse, 0.24f * pulse, 0.16f * pulse, 1f)
             }
             lib.sphere.draw()
+            if (sim.hType[i] == 2) {
+                // Toxic crimson-violet outer sigil ring around plague pool
+                Matrix.setIdentityM(modelM, 0)
+                Matrix.translateM(modelM, 0, sim.hX[i], 0.16f, sim.hZ[i])
+                Matrix.rotateM(modelM, 0, sim.menuOrbitTime * 48f + i * 25f, 0f, 1f, 0f)
+                Matrix.scaleM(modelM, 0, sim.hRadius[i] * 1.02f, 0.35f, sim.hRadius[i] * 1.02f)
+                GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                GLES30.glUniform4f(locCol, 0.85f * pulse, 2.05f * pulse, 0.55f * pulse, 1f)
+                lib.impactRing.draw()
+            }
             if (!telegraph && sim.hType[i] == 1) {
                 for (pillar in 0 until 4) {
                     val a = sim.hAngle[i] + pillar * (Math.PI.toFloat() * 0.5f)
@@ -1442,50 +1519,140 @@ class EmberRenderer(
             }
         }
 
-        // Velocity-aligned 3D projectiles: crescent blades, tapered energy bolts & layered enemy orbs
+        // Distinct 3D projectiles: crescents, lances, spinning sawblades, mortar flasks, harpoons, frost shards, prism orbs, sonic rings & layered orbs
         for (i in 0 until GameSimulation.MAX_PROJ) {
             if (!sim.pActive[i]) continue
             val s = sim.pRadius[i]
             val vx = sim.pVx[i]; val vy = sim.pVy[i]; val vz = sim.pVz[i]
             val spd = kotlin.math.sqrt(vx * vx + vy * vy + vz * vz).coerceAtLeast(0.01f)
-            if (sim.pFriendly[i]) {
-                val yawDeg = Math.toDegrees(kotlin.math.atan2(-vx.toDouble(), -vz.toDouble())).toFloat()
-                val pitchDeg = Math.toDegrees(kotlin.math.asin((vy / spd).coerceIn(-1f, 1f).toDouble())).toFloat()
-                val isCrescent = sim.pExplosive[i] > 0f || s >= 0.42f
-                Matrix.setIdentityM(modelM, 0)
-                Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
-                Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
-                Matrix.rotateM(modelM, 0, pitchDeg, 1f, 0f, 0f)
-                if (isCrescent) {
+            val yawDeg = Math.toDegrees(kotlin.math.atan2(-vx.toDouble(), -vz.toDouble())).toFloat()
+            val pitchDeg = Math.toDegrees(kotlin.math.asin((vy / spd).coerceIn(-1f, 1f).toDouble())).toFloat()
+            val vKind = sim.pVisualKind[i]
+            val colGain = if (sim.pFriendly[i]) 1.15f else 1.05f
+
+            when (vKind) {
+                1 -> {
+                    // Sweeping crescent void blade
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+                    Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+                    Matrix.rotateM(modelM, 0, pitchDeg, 1f, 0f, 0f)
                     val roll = sin(sim.menuOrbitTime * 9f + i * 1.4f) * 18f
                     Matrix.rotateM(modelM, 0, roll, 0f, 0f, 1f)
                     Matrix.scaleM(modelM, 0, s * 2.1f, s * 1.05f, s * 1.85f)
                     GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
-                    GLES30.glUniform4f(locCol, sim.pColorR[i] * 1.15f, sim.pColorG[i] * 1.15f, sim.pColorB[i] * 1.15f, 1f)
+                    GLES30.glUniform4f(locCol, sim.pColorR[i] * colGain, sim.pColorG[i] * colGain, sim.pColorB[i] * colGain, 1f)
                     lib.projCrescent.draw()
-                } else {
-                    val stretch = (1.15f + spd * 0.016f).coerceIn(1.2f, 2.35f)
-                    Matrix.scaleM(modelM, 0, s * 0.92f, s * 0.92f, s * stretch)
-                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
-                    GLES30.glUniform4f(locCol, sim.pColorR[i] * 1.1f, sim.pColorG[i] * 1.1f, sim.pColorB[i] * 1.1f, 1f)
-                    lib.projBolt.draw()
                 }
-            } else {
-                val pulse = 0.92f + 0.14f * sin(sim.menuOrbitTime * 16f + i * 2.1f)
-                Matrix.setIdentityM(modelM, 0)
-                Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
-                Matrix.scaleM(modelM, 0, s * pulse, s * pulse, s * pulse)
-                GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
-                GLES30.glUniform4f(locCol, sim.pColorR[i], sim.pColorG[i], sim.pColorB[i], 1f)
-                lib.sphere.draw()
-                // Bright incandescent core inside heavy boss/elite orbs for crisp silhouette readability
-                if (s >= 0.40f) {
+                2 -> {
+                    // Elongated needle/lance aligned along trajectory
                     Matrix.setIdentityM(modelM, 0)
                     Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
-                    Matrix.scaleM(modelM, 0, s * 0.56f, s * 0.56f, s * 0.56f)
+                    Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+                    Matrix.rotateM(modelM, 0, pitchDeg, 1f, 0f, 0f)
+                    val stretch = (1.35f + spd * 0.018f).coerceIn(1.35f, 2.75f)
+                    Matrix.scaleM(modelM, 0, s * 1.15f, s * 1.15f, s * stretch)
                     GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
-                    GLES30.glUniform4f(locCol, 2.2f, 1.95f, 1.55f, 1f)
-                    lib.sphere.draw()
+                    GLES30.glUniform4f(locCol, sim.pColorR[i] * colGain, sim.pColorG[i] * colGain, sim.pColorB[i] * colGain, 1f)
+                    lib.projLance.draw()
+                }
+                3 -> {
+                    // High-speed spinning serrated sawblade / boomerang cleaver
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+                    Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+                    Matrix.rotateM(modelM, 0, pitchDeg * 0.4f, 1f, 0f, 0f)
+                    Matrix.rotateM(modelM, 0, (sim.menuOrbitTime * 960f + i * 51f) % 360f, 0f, 1f, 0f)
+                    Matrix.scaleM(modelM, 0, s * 2.15f, s * 1.25f, s * 2.15f)
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    GLES30.glUniform4f(locCol, sim.pColorR[i] * 1.22f, sim.pColorG[i] * 1.22f, sim.pColorB[i] * 1.22f, 1f)
+                    lib.projSawblade.draw()
+                }
+                4 -> {
+                    // Tumbling parabolic mortar shell / censer flask with incandescent band
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+                    Matrix.rotateM(modelM, 0, (sim.menuOrbitTime * 340f + i * 37f) % 360f, 1f, 0.7f, 0.25f)
+                    val shellScale = (s * 1.45f).coerceAtLeast(0.32f)
+                    Matrix.scaleM(modelM, 0, shellScale, shellScale, shellScale)
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    GLES30.glUniform4f(locCol, sim.pColorR[i] * 1.15f, sim.pColorG[i] * 1.15f, sim.pColorB[i] * 1.15f, 1f)
+                    lib.projMortarShell.draw()
+                }
+                5 -> {
+                    // Velocity-aligned barbed harpoon / iron stake
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+                    Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+                    Matrix.rotateM(modelM, 0, pitchDeg, 1f, 0f, 0f)
+                    Matrix.scaleM(modelM, 0, s * 1.35f, s * 1.35f, s * 1.85f)
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    GLES30.glUniform4f(locCol, sim.pColorR[i] * colGain, sim.pColorG[i] * colGain, sim.pColorB[i] * colGain, 1f)
+                    lib.projHarpoon.draw()
+                }
+                6 -> {
+                    // Spinning frost spire crystal
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+                    Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+                    Matrix.rotateM(modelM, 0, pitchDeg, 1f, 0f, 0f)
+                    Matrix.rotateM(modelM, 0, (sim.menuOrbitTime * 480f + i * 29f) % 360f, 0f, 0f, 1f)
+                    Matrix.scaleM(modelM, 0, s * 1.45f, s * 1.45f, s * 1.75f)
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    GLES30.glUniform4f(locCol, sim.pColorR[i] * 1.25f, sim.pColorG[i] * 1.25f, sim.pColorB[i] * 1.25f, 1f)
+                    lib.projFrostCrystal.draw()
+                }
+                7 -> {
+                    // Pulsing prismatic shard orb + luminous outer ring
+                    val pulse = 0.94f + 0.16f * sin(sim.menuOrbitTime * 18f + i * 1.7f)
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+                    Matrix.rotateM(modelM, 0, (sim.menuOrbitTime * 310f + i * 43f) % 360f, 0.5f, 1f, 0.3f)
+                    Matrix.scaleM(modelM, 0, s * 1.45f * pulse, s * 1.45f * pulse, s * 1.45f * pulse)
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    GLES30.glUniform4f(locCol, sim.pColorR[i] * 1.28f, sim.pColorG[i] * 1.28f, sim.pColorB[i] * 1.28f, 1f)
+                    lib.projPrismOrb.draw()
+                }
+                8 -> {
+                    // Expanding sonic echo pulse ring (Cantor / Bell resonance)
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+                    Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+                    Matrix.rotateM(modelM, 0, 90f + pitchDeg, 1f, 0f, 0f)
+                    val ringScale = (s * 2.0f).coerceAtLeast(0.45f)
+                    Matrix.scaleM(modelM, 0, ringScale, ringScale * 0.65f, ringScale)
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    GLES30.glUniform4f(locCol, sim.pColorR[i] * 1.22f, sim.pColorG[i] * 1.22f, sim.pColorB[i] * 1.22f, 1f)
+                    lib.impactRing.draw()
+                }
+                else -> {
+                    if (sim.pFriendly[i]) {
+                        Matrix.setIdentityM(modelM, 0)
+                        Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+                        Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+                        Matrix.rotateM(modelM, 0, pitchDeg, 1f, 0f, 0f)
+                        val stretch = (1.15f + spd * 0.016f).coerceIn(1.2f, 2.35f)
+                        Matrix.scaleM(modelM, 0, s * 0.92f, s * 0.92f, s * stretch)
+                        GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                        GLES30.glUniform4f(locCol, sim.pColorR[i] * 1.1f, sim.pColorG[i] * 1.1f, sim.pColorB[i] * 1.1f, 1f)
+                        lib.projBolt.draw()
+                    } else {
+                        val pulse = 0.92f + 0.14f * sin(sim.menuOrbitTime * 16f + i * 2.1f)
+                        Matrix.setIdentityM(modelM, 0)
+                        Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+                        Matrix.scaleM(modelM, 0, s * pulse, s * pulse, s * pulse)
+                        GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                        GLES30.glUniform4f(locCol, sim.pColorR[i], sim.pColorG[i], sim.pColorB[i], 1f)
+                        lib.sphere.draw()
+                        if (s >= 0.40f) {
+                            Matrix.setIdentityM(modelM, 0)
+                            Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+                            Matrix.scaleM(modelM, 0, s * 0.56f, s * 0.56f, s * 0.56f)
+                            GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                            GLES30.glUniform4f(locCol, 2.2f, 1.95f, 1.55f, 1f)
+                            lib.sphere.draw()
+                        }
+                    }
                 }
             }
         }
@@ -1541,6 +1708,37 @@ class EmberRenderer(
                     GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
                     GLES30.glUniform4f(locCol, sim.ptR[i] * ratio, sim.ptG[i] * ratio, sim.ptB[i] * ratio, 1f)
                     lib.sphere.draw()
+                } else if (pKind == 5) {
+                    // Tumbling crystalline frost splinter shard
+                    Matrix.rotateM(modelM, 0, (sim.menuOrbitTime * 420f + i * 53f) % 360f, 0.7f, 1f, 0.4f)
+                    Matrix.scaleM(modelM, 0, s * 0.95f, s * 0.95f, s * 1.45f)
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    val fade = 0.45f + 0.55f * ratio
+                    GLES30.glUniform4f(locCol, sim.ptR[i] * fade, sim.ptG[i] * fade, sim.ptB[i] * fade, 1f)
+                    lib.projFrostCrystal.draw()
+                } else if (pKind == 6) {
+                    // High-energy lightning / prismatic arc streak stretched along velocity
+                    if (spd > 0.35f) {
+                        val yawDeg = Math.toDegrees(kotlin.math.atan2(-vx.toDouble(), -vz.toDouble())).toFloat()
+                        val pitchDeg = Math.toDegrees(kotlin.math.asin((vy / spd).coerceIn(-1f, 1f).toDouble())).toFloat()
+                        Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+                        Matrix.rotateM(modelM, 0, pitchDeg, 1f, 0f, 0f)
+                        val arcStretch = (1.45f + spd * 0.16f).coerceIn(1.45f, 4.0f)
+                        Matrix.scaleM(modelM, 0, s * 0.72f, s * 0.72f, s * arcStretch)
+                    } else {
+                        Matrix.scaleM(modelM, 0, s * 1.2f, s * 1.2f, s * 1.2f)
+                    }
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    GLES30.glUniform4f(locCol, sim.ptR[i] * (0.5f + 0.8f * ratio), sim.ptG[i] * (0.5f + 0.8f * ratio), sim.ptB[i] * (0.5f + 0.8f * ratio), 1f)
+                    lib.sparkShard.draw()
+                } else if (pKind == 7) {
+                    // Expanding 3D horizontal impact/guard-break shockwave ring
+                    val expand = s * (0.50f + (1f - ratio) * 2.75f)
+                    Matrix.rotateM(modelM, 0, (i * 47f) % 360f, 0f, 1f, 0f)
+                    Matrix.scaleM(modelM, 0, expand, s * 0.38f, expand)
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    GLES30.glUniform4f(locCol, sim.ptR[i] * ratio, sim.ptG[i] * ratio, sim.ptB[i] * ratio, 1f)
+                    lib.impactRing.draw()
                 } else {
                     if (spd > 0.35f) {
                         val yawDeg = Math.toDegrees(kotlin.math.atan2(-vx.toDouble(), -vz.toDouble())).toFloat()
@@ -1813,8 +2011,10 @@ class EmberRenderer(
             7 -> lib.weaponStormGlaive.draw()
             8 -> lib.weaponAshCenser.draw()
             9 -> lib.weaponEclipseScythe.draw()
-            10 -> lib.weaponAetherCompass.draw()
-            11 -> lib.weaponFrostHourglass.draw()
+            10 -> lib.weaponImpale.draw()
+            11 -> lib.weaponRimeConduit.draw()
+            12 -> lib.weaponPrismSplitter.draw()
+            13 -> lib.weaponPenanceRipper.draw()
             else -> lib.weapon.draw()
         }
 
@@ -1868,8 +2068,8 @@ class EmberRenderer(
         }
 
         val ringZ = when (activeWep.id) {
-            1 -> -0.62f
-            7, 8, 9, 10, 11 -> -0.54f
+            1, 10 -> -0.62f
+            7, 8, 9, 11, 12, 13 -> -0.54f
             else -> -0.46f
         }
         val ringSpin = t * (85f + sim.altFireCharge * 115f + sim.runWeaponLevel * 42f + recoil * 280f)
@@ -1894,8 +2094,10 @@ class EmberRenderer(
                 7 -> -1.12f
                 8 -> -0.84f
                 9 -> -0.98f
-                10 -> -0.82f
-                11 -> -0.94f
+                10 -> -1.04f
+                11 -> -0.96f
+                12 -> -0.88f
+                13 -> -0.82f
                 else -> -0.84f
             }
             val flareScale = (0.45f + flareStrength * 0.62f).coerceIn(0.4f, 1.35f)
@@ -2076,6 +2278,41 @@ class EmberRenderer(
                 GLES30.glUniform3f(en.loc("uRimColor"), 0.42f, 0.68f, 0.76f)
                 lib.gatekeeper.draw()
             }
+            EnemyKind.CINDER_MITE.id -> {
+                Matrix.scaleM(modelM, 0, 0.95f, 0.95f, 0.95f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.13f, 0.10f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.96f, 0.40f, 0.14f)
+                lib.cinderMite.draw()
+            }
+            EnemyKind.ASH_MARKSMAN.id -> {
+                Matrix.scaleM(modelM, 0, 0.85f, 0.85f, 0.85f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.30f, 0.27f, 0.25f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.46f, 0.78f, 0.92f)
+                lib.ashMarksman.draw()
+            }
+            EnemyKind.IRON_PHALANX.id -> {
+                Matrix.scaleM(modelM, 0, 0.76f, 0.76f, 0.76f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.21f, 0.20f, 0.22f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.82f, 0.66f, 0.34f)
+                lib.ironPhalanx.draw()
+            }
+            EnemyKind.PLAGUE_CENSER.id -> {
+                Matrix.scaleM(modelM, 0, 0.82f, 0.82f, 0.82f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.20f, 0.23f, 0.18f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.52f, 0.88f, 0.40f)
+                lib.plagueCenser.draw()
+            }
+            EnemyKind.EXECUTIONER.id -> {
+                Matrix.scaleM(modelM, 0, 0.62f, 0.62f, 0.62f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.11f, 0.12f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.94f, 0.18f, 0.26f)
+                lib.executioner.draw()
+            }
             else -> {
                 Matrix.scaleM(modelM, 0, 0.55f, 0.55f, 0.55f)
                 GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
@@ -2126,8 +2363,31 @@ class EmberRenderer(
             allocateHdrAndBloom(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
         }
 
-        // Shadow Depth FBO (tight 24u arena)
-        activeShadowSize = currentPreset.shadowSize
+        // Shadow Depth FBO sized dynamically for current mode (idle menu 512px vs gameplay full preset)
+        val initialPlan = RenderPassPolicy.compute(
+            mode = sim.mode,
+            preset = currentPreset,
+            autoResolution = currentAutoRes,
+            maxBloomMips = maxBloomMips,
+            chromaticEnabled = sim.settings.chromaticAberrationEnabled,
+            hasActiveDistortion = false,
+            userFpsCap = sim.settings.fpsCap
+        )
+        ensureShadowTarget(initialPlan.shadowSize)
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    private fun ensureShadowTarget(desiredSize: Int) {
+        if (shadowFbo != 0) {
+            GLES30.glDeleteFramebuffers(1, intArrayOf(shadowFbo), 0)
+            shadowFbo = 0
+        }
+        if (shadowTex != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(shadowTex), 0)
+            shadowTex = 0
+        }
+        activeShadowSize = desiredSize.coerceAtLeast(0)
         if (activeShadowSize > 0) {
             val sf = IntArray(1)
             val st = IntArray(1)
@@ -2154,11 +2414,7 @@ class EmberRenderer(
                 shadowTex = 0
                 activeShadowSize = 0
             }
-        } else {
-            shadowFbo = 0
-            shadowTex = 0
         }
-
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
@@ -2283,13 +2539,19 @@ class EmberRenderer(
     private fun lerp3(a: Float, b: Float, c: Float, t: Float): Float =
         if (t < 0.5f) a + (b - a) * (t * 2f) else b + (c - b) * ((t - 0.5f) * 2f)
 
-    fun release() {
+    override fun release() {
         deleteFbos()
         meshes?.release()
+        meshes = null
         textures?.release()
+        textures = null
         listOf(
             progShadow, progSky, progFloor, progArena, progEnemy, progWeapon,
             progEmissive, progShaft, progBloomDown, progBloomUp, progChromatic, progComposite
         ).forEach { it?.release() }
+        progShadow = null; progSky = null; progFloor = null; progArena = null
+        progEnemy = null; progWeapon = null; progEmissive = null; progShaft = null
+        progBloomDown = null; progBloomUp = null; progChromatic = null; progComposite = null
+        programInitStep = 0
     }
 }

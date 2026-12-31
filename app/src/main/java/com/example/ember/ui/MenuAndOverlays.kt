@@ -1221,6 +1221,19 @@ private fun ArmorySelectorOverlay(
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp),
                                                 color = BoneText.copy(alpha = 0.85f)
                                             )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                BadgeChip(
+                                                    text = wep.projectileStyleLabel,
+                                                    accent = wCol.copy(alpha = 0.92f)
+                                                )
+                                                BadgeChip(
+                                                    text = wep.hitStyleLabel,
+                                                    accent = EmberGold.copy(alpha = 0.92f)
+                                                )
+                                            }
                                             Text(
                                                 text = "ALT (${wep.altFireCooldown}s): ${wep.altFireName} — ${wep.altFireDesc}",
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
@@ -1376,12 +1389,12 @@ private fun InstructionsDialogOverlay(onClose: () -> Unit) {
                         }
                         1 -> {
                             GuideSection(
-                                title = "7 KLAS POSTACI I 10 BRONI",
+                                title = "7 KLAS POSTACI I 14 BRONI",
                                 accent = EmberGold,
                                 body = "• KLASY: Każda z 7 klas (od szybkiego Wędrowca po pancernego Strażnika Progu) ma inną liczbę tarcz, prędkość, moc ULT i umiejętność pasywną.\n" +
-                                    "• SWOBODA WYBORU: W ekranie ARSENAŁ możesz połączyć DOWOLNĄ klasę z dowolną z 10 broni (w tym Glewia Burzy, Kadzielnica Popiołu i Kosa Zaćmienia)!\n" +
-                                    "• ALT-OGIEŃ: Każda broń ma unikalny strzał alternatywny (np. Łuk Gromu, Krąg Kadzidła, Żniwo Zaćmienia).\n" +
-                                    "• KOMBO: Spowolnienie + Piętno = ROZŁAM (wybuch AoE), kryt w Ogłuszenie = WYROK, Idealny Zryw/Parowanie = RIPOSTA.\n" +
+                                    "• SWOBODA WYBORU: W ekranie ARSENAŁ możesz połączyć DOWOLNĄ klasę z dowolną z 14 broni (w tym Palnik Kafarowy, Laska Mrozu, Rozszczepiacz Pryzmatu i Piła Pokuty).\n" +
+                                    "• POCISKI I TRAFIENIA: Każda broń ma unikalny pocisk (kolce, rykoszetujące pryzmy, piły, bomby łukowe) oraz własny efekt trafienia (lód, błyskawice, krwawe odłamki, fale uderzeniowe).\n" +
+                                    "• ALT-OGIEŃ: Każda broń ma strzał alternatywny (np. Łuk Gromu, Krąg Kadzidła, Grad Pryzmatów, Piła Bumerang).\n" +
                                     "• PRZECIĄŻENIE (I–IV): Co 2 ewolucje w trakcie biegu broń zyskuje trwały bonus do obrażeń."
                             )
                             GuideSection(
@@ -1394,18 +1407,19 @@ private fun InstructionsDialogOverlay(onClose: () -> Unit) {
                         }
                         2 -> {
                             GuideSection(
-                                title = "IDEALNY ZRYW, DZWON I KULE BOSSÓW",
+                                title = "IDEALNY ZRYW, DZWON, URNY I PRZEŁAMANIE",
                                 accent = ThreatCrimson,
                                 body = "• IDEALNY ZRYW: Zryw tuż obok lecącego pocisku lub szarży daje chwilowe spowolnienie czasu i +25% ULT.\n" +
                                     "• DZWON POD KATEDRĄ (Q): Ogłusza hordę wokół, odbija wrogie pociski z ogromnymi obrażeniami i regeneruje tarczę.\n" +
-                                    "• ZESTRZELIWUJĄCE KULE: Ciężkie ogniste kule bossów można zestrzelić bronią — dają sparks i +2% ULT."
+                                    "• PRZEŁAMANIE TARCZY: Dzwon lub ciężkie/przebijające trafienia z przodu rozbijają żelazny pawęż Żelaznego Tarczownika (PRZEŁAMANIE!), ogłuszając go falą uderzeniową.\n" +
+                                    "• KRWAWE URNY: Rozbijaj żarzące się Urny Krwi na obrzeżach areny — wybuch rani pobliskich wrogów, koi poczytalność i zostawia kulę witalności."
                             )
                             GuideSection(
                                 title = "SIGILE, PASKI HP I TELEGRY ATAKÓW",
                                 accent = ShieldCyan,
                                 body = "• KONTEKSTOWE PASKI HP: Nad Bossami, Mini-Bossami i Elitami pasek HP pojawia się tylko wtedy, gdy wróg jest ranny lub masz go na celowniku.\n" +
-                                    "• SIGILE ZAGROŻENIA: Korona Słońca (Archon + próg fazy 50%), Rogata Aureola (Mini-Bossowie), oraz herby afiksów Elit (Tarcza/Kły/Kielich).\n" +
-                                    "• TELEGRY ATAKU: Rozszerzający się pierścień ze znakiem „!” i żarzący się rdzeń modelu ostrzegają tuż przed ciosem!"
+                                    "• SIGILE ZAGROŻENIA: Korona Słońca (Archon + próg fazy 50%), Rogata Aureola (Mini-Bossowie w tym Kat Krwawej Pieczęci), oraz herby afiksów Elit.\n" +
+                                    "• TELEGRY ATAKU: Rozszerzający się pierścień ze znakiem „!” i żarzący się rdzeń modelu ostrzegają tuż przed ciosem — trafienie krytyczne przerywa cios!"
                             )
                         }
                         else -> {
@@ -1413,9 +1427,9 @@ private fun InstructionsDialogOverlay(onClose: () -> Unit) {
                                 title = "ROGUELIKE, KONTRAKTY FALI I ARTEFAKTY",
                                 accent = BellAmethystBright,
                                 body = "• KONTRAKTY FALI: Każda fala wyznacza cel (np. zabójstwa, kryty, Alt/Dzwon) — nagradza +12✦ Popiołu, +1 tarczą i XP.\n" +
-                                    "• MINI-BOSSOWIE I KAPLICZKI: Pokonanie Herolda, Matki Pająków, Arcyinkwizytora lub Archona daje potężne Artefakty.\n" +
+                                    "• MINI-BOSSOWIE I KAPLICZKI: Pokonanie Herolda, Matki Pająków, Arcyinkwizytora, Kata Krwawej Pieczęci lub Archona daje potężne Artefakty.\n" +
                                     "• PRZELOSOWANIE: Użyj PRZELOSUJ przy awansie, by szukać Epickich i Przeklętych kart oraz Synergii.\n" +
-                                    "• OŁTARZ POPIOŁU I BESTIARIUSZ: Wydawaj Odłamki Popiołu na 9 stałych ulepszeń i odblokowuj progi na 13 stworzeniach."
+                                    "• OŁTARZ POPIOŁU I BESTIARIUSZ: Wydawaj Odłamki Popiołu na 9 stałych ulepszeń i odblokowuj progi na 23 bytach Otchłani."
                             )
                         }
                     }
@@ -1837,7 +1851,15 @@ fun ChoiceOverlay(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(AbyssVoid.copy(alpha = 0.86f))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        headerColor.copy(alpha = 0.14f),
+                        AbyssVoid.copy(alpha = 0.88f),
+                        AbyssVoid.copy(alpha = 0.95f)
+                    )
+                )
+            )
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
@@ -1909,6 +1931,12 @@ private fun ChoiceOptionCard(
         ChoiceKind.ARTIFACT -> EmberGold
         ChoiceKind.EVOLUTION -> EmberCopper
     }
+    val kindLabel = when (opt.kind) {
+        ChoiceKind.SYNERGY -> "SYNERGIA"
+        ChoiceKind.PACT -> "PAKT"
+        ChoiceKind.ARTIFACT -> "ARTEFAKT"
+        ChoiceKind.EVOLUTION -> "EWOLUCJA"
+    }
     GothicPanel(
         topAccent = accent,
         bottomAccent = botAccent,
@@ -1916,23 +1944,41 @@ private fun ChoiceOptionCard(
         onClick = { onSelect(opt) },
         modifier = modifier.testTag("choice_${opt.id}")
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.Start),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BadgeChip(opt.branch, accent)
+                BadgeChip(opt.branch, accent, modifier = Modifier.weight(1f, fill = false))
+                Spacer(modifier = Modifier.weight(1f))
                 BadgeChip(opt.rarity.label, Color(opt.rarity.accentHex))
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(accent.copy(alpha = 0.55f), botAccent.copy(alpha = 0.12f))
+                        )
+                    )
+            )
+            Text(
+                text = kindLabel,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp, letterSpacing = 1.4.sp),
+                color = botAccent.copy(alpha = 0.88f)
+            )
             Text(
                 text = opt.title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = BoneText
+                color = BoneText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = opt.description,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
                 color = AshText
             )
         }

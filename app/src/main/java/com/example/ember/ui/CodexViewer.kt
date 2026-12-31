@@ -489,6 +489,10 @@ private fun EntitiesBestiaryView(
                                 val stars = selectedKind.threatStars.coerceIn(1, 5)
                                 BadgeChip("GROZA ${"★".repeat(stars)}", ThreatCrimson)
                             }
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                BadgeChip(selectedKind.sizeClassLabel, ShieldCyan)
+                                BadgeChip(selectedKind.attackFormLabel, BellAmethystBright)
+                            }
                             if (selectedKind.materialArchetype.isNotBlank()) {
                                 Text(
                                     text = "Struktura: ${selectedKind.materialArchetype}",
@@ -1460,6 +1464,33 @@ private fun ArtifactSigilEmblem(
                     )
                 }
                 drawCircle(accent, radius = r * 0.20f, center = Offset(cx, cy + r * 0.16f))
+            }
+            Artifact.CRYO_RELIQUARY -> {
+                for (k in 0 until 6) {
+                    val ang = k * (Math.PI / 3.0)
+                    drawLine(
+                        accent,
+                        Offset(cx, cy),
+                        Offset(cx + (cos(ang) * r * 0.86f).toFloat(), cy + (sin(ang) * r * 0.86f).toFloat()),
+                        strokeWidth = strokeThin
+                    )
+                }
+                drawCircle(accent.copy(alpha = 0.22f), radius = r * 0.42f, center = Offset(cx, cy))
+                drawCircle(BoneText, radius = r * 0.16f, center = Offset(cx, cy))
+            }
+            Artifact.BLOOD_URN_SEAL -> {
+                val urn = Path().apply {
+                    moveTo(cx - r * 0.36f, cy - r * 0.78f)
+                    lineTo(cx + r * 0.36f, cy - r * 0.78f)
+                    lineTo(cx + r * 0.62f, cy - r * 0.05f)
+                    lineTo(cx + r * 0.42f, cy + r * 0.82f)
+                    lineTo(cx - r * 0.42f, cy + r * 0.82f)
+                    lineTo(cx - r * 0.62f, cy - r * 0.05f)
+                    close()
+                }
+                drawPath(urn, color = accent.copy(alpha = 0.28f))
+                drawPath(urn, color = accent, style = Stroke(width = strokeThin))
+                drawCircle(EmberGold, radius = r * 0.18f, center = Offset(cx, cy - r * 0.05f))
             }
         }
     }

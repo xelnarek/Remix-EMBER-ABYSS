@@ -17,15 +17,17 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun weaponsAndBestiaryCatalogAreComplete() {
-        assertEquals(12, WeaponDef.entries.size)
+        assertEquals(14, WeaponDef.entries.size)
         assertEquals(7, PlayerClass.entries.size)
         assertTrue(WeaponDef.entries.all { it.altFireName.isNotBlank() && it.altFireCooldown > 1f })
 
-        assertEquals(18, EnemyKind.entries.size)
-        assertEquals(3, EnemyKind.entries.count { it.isMiniBoss })
+        assertEquals(23, EnemyKind.entries.size)
+        assertEquals(4, EnemyKind.entries.count { it.isMiniBoss })
         assertEquals(2, EnemyKind.entries.count { it.isBoss })
-        assertEquals(13, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
-        assertEquals(16, Artifact.entries.size)
+        assertEquals(17, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
+        assertEquals(18, Artifact.entries.size)
+        assertEquals(22, com.example.ember.model.SynergyDef.entries.size)
+        assertEquals(13, com.example.ember.model.ForgedRune.entries.size)
         assertTrue(ArenaMutator.entries.size >= 5)
 
         val defaultSettings = GameSettings(selectedClass = PlayerClass.REAPER, selectedWeaponId = -1)
@@ -166,16 +168,18 @@ class ExampleUnitTest {
 
     @Test
     fun codexEntitiesArtifactsAndLoreAreComplete() {
-        assertEquals(18, EnemyKind.entries.size)
+        assertEquals(23, EnemyKind.entries.size)
         EnemyKind.entries.forEach { entity ->
             assertTrue("Missing loreClassification for ${entity.name}", entity.loreClassification.isNotBlank())
             assertTrue("Missing omenQuote for ${entity.name}", entity.omenQuote.isNotBlank())
             assertTrue("Missing loreText for ${entity.name}", entity.loreText.isNotBlank())
             assertTrue("Missing threatDesc for ${entity.name}", entity.threatDesc.isNotBlank())
             assertTrue("Missing counterDesc for ${entity.name}", entity.counterDesc.isNotBlank())
+            assertTrue("Missing sizeClassLabel for ${entity.name}", entity.sizeClassLabel.isNotBlank())
+            assertTrue("Missing attackFormLabel for ${entity.name}", entity.attackFormLabel.isNotBlank())
         }
 
-        assertEquals(16, Artifact.entries.size)
+        assertEquals(18, Artifact.entries.size)
         Artifact.entries.forEach { artifact ->
             assertTrue("Missing archiveCode for ${artifact.name}", artifact.archiveCode.isNotBlank())
             assertTrue("Missing originSource for ${artifact.name}", artifact.originSource.isNotBlank())
@@ -199,10 +203,7 @@ class ExampleUnitTest {
     @Test
     fun evolutionsSynergiesAndBuildSummaryTelemetryWork() {
         val synergies = com.example.ember.model.SynergyDef.entries
-        assertEquals(21, synergies.size)
-        assertTrue(synergies.contains(com.example.ember.model.SynergyDef.SOLAR_RIPOSTE))
-        assertTrue(synergies.contains(com.example.ember.model.SynergyDef.AETHER_ASCENSION))
-        assertTrue(synergies.contains(com.example.ember.model.SynergyDef.WINTER_JUDGMENT))
+        assertEquals(22, synergies.size)
         synergies.forEach { s ->
             assertTrue(s.title.isNotBlank() && s.partA.isNotBlank() && s.partB.isNotBlank() && s.effectSummary.isNotBlank())
         }
