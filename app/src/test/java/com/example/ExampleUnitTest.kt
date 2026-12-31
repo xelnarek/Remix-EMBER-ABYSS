@@ -199,8 +199,10 @@ class ExampleUnitTest {
     @Test
     fun evolutionsSynergiesAndBuildSummaryTelemetryWork() {
         val synergies = com.example.ember.model.SynergyDef.entries
-        assertEquals(19, synergies.size)
+        assertEquals(21, synergies.size)
         assertTrue(synergies.contains(com.example.ember.model.SynergyDef.SOLAR_RIPOSTE))
+        assertTrue(synergies.contains(com.example.ember.model.SynergyDef.AETHER_ASCENSION))
+        assertTrue(synergies.contains(com.example.ember.model.SynergyDef.WINTER_JUDGMENT))
         synergies.forEach { s ->
             assertTrue(s.title.isNotBlank() && s.partA.isNotBlank() && s.partB.isNotBlank() && s.effectSummary.isNotBlank())
         }
