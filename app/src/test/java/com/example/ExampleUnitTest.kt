@@ -17,7 +17,7 @@ import org.junit.Test
 class ExampleUnitTest {
     @Test
     fun weaponsAndBestiaryCatalogAreComplete() {
-        assertEquals(10, WeaponDef.entries.size)
+        assertEquals(12, WeaponDef.entries.size)
         assertEquals(7, PlayerClass.entries.size)
         assertTrue(WeaponDef.entries.all { it.altFireName.isNotBlank() && it.altFireCooldown > 1f })
 

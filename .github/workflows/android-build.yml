@@ -71,7 +71,7 @@ jobs:
           aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           "$aapt" dump badging "$apk" > /tmp/ember-badging
-          grep -Fq "name='com.aistudio.emberabyss.dixagp.hybrid' versionCode='2' versionName='1.1-hybrid'" /tmp/ember-badging
+          grep -Fq "name='com.aistudio.emberabyss.dixagp.hybrid' versionCode='3' versionName='1.2-hybrid'" /tmp/ember-badging
           grep -Fq "application-label:'EMBER ABYSS HYBRID'" /tmp/ember-badging
           "$signer" verify --verbose --print-certs "$apk"
 
