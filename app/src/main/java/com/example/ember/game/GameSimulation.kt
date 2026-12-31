@@ -2261,6 +2261,7 @@ class GameSimulation(
                         baseAltDmg * 1.65f, pierceCount, 0.32f, 1.6f, 0.65f, 1.65f, 1.45f)
                 }
                 triggerWeaponFire(0.96f, 0.65f, 1.65f, 1.45f)
+                triggerWeaponImpact(camX + fwdX * 5f, camY + fwdY * 5f, camZ + fwdZ * 5f, 0.82f, 0.65f, 1.65f, 1.45f)
                 audio.playParry()
             }
             WeaponDef.FROST_HOURGLASS -> {
