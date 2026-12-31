@@ -1,0 +1,204 @@
+package com.example.ember.desktop
+
+import com.example.ember.audio.AudioEngine3D
+import com.example.ember.data.ProfileStore
+import com.example.ember.game.GameSimulation
+import com.example.ember.gfx.EmberRenderer
+import com.example.ember.model.*
+import org.lwjgl.BufferUtils
+import org.lwjgl.glfw.GLFW.*
+import org.lwjgl.glfw.GLFWErrorCallback
+import org.lwjgl.opengl.GL
+import org.lwjgl.opengl.GL33C.*
+import java.awt.*
+import java.awt.image.BufferedImage
+import java.io.File
+import java.nio.ByteBuffer
+import javax.imageio.ImageIO
+import kotlin.math.*
+
+private class DesktopHud {
+    private val w=960; private val h=540; private val pw=1920; private val ph=1080
+    private val panel=BufferedImage(pw,ph,BufferedImage.TYPE_INT_ARGB)
+    private val pixels=BufferUtils.createByteBuffer(pw*ph*4)
+    private val tex=glGenTextures(); private val vao=glGenVertexArrays()
+    private val program=glCreateProgram()
+    private var updated=0L
+    init {
+        val vs=shader(GL_VERTEX_SHADER,"""#version 330 core
+out vec2 uv;
+void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); uv=vec2(p.x,1.0-p.y); gl_Position=vec4(p*2.0-1.0,0.0,1.0); }""")
+        val fs=shader(GL_FRAGMENT_SHADER,"""#version 330 core
+in vec2 uv; out vec4 color; uniform sampler2D overlay;
+void main(){color=texture(overlay,uv);}""")
+        glAttachShader(program,vs);glAttachShader(program,fs);glLinkProgram(program)
+        check(glGetProgrami(program,GL_LINK_STATUS)!=0){glGetProgramInfoLog(program)}
+        glDeleteShader(vs);glDeleteShader(fs)
+        glBindTexture(GL_TEXTURE_2D,tex)
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE)
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,pw,ph,0,GL_RGBA,GL_UNSIGNED_BYTE,null as ByteBuffer?)
+    }
+    private fun shader(type:Int,src:String):Int{
+        val s=glCreateShader(type);glShaderSource(s,src);glCompileShader(s)
+        check(glGetShaderi(s,GL_COMPILE_STATUS)!=0){glGetShaderInfoLog(s)}
+        return s
+    }
+    fun draw(s:HudSnapshot, settings:GameSettings, profile:UserProfile, fw:Int,fh:Int, hover:Int, speed:Float, momentum:Boolean, force:Boolean=false){
+        val now=System.nanoTime()
+        if(force||now-updated>100_000_000L){
+            updated=now
+            val g=panel.createGraphics()
+            try{
+                g.composite=AlphaComposite.Clear;g.fillRect(0,0,pw,ph);g.composite=AlphaComposite.SrcOver;g.scale(2.0,2.0);g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON)
+                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+                val gold=Color(238,172,78);val pale=Color(244,235,216);val ice=Color(97,231,218)
+                fun line(text:String,x:Int,y:Int,size:Int=16,col:Color=pale,bold:Boolean=false){
+                    g.font=Font("Segoe UI",if(bold)Font.BOLD else Font.PLAIN,size);g.color=col;g.drawString(text,x,y)
+                }
+                fun plate(x:Int,y:Int,bw:Int,bh:Int){g.color=Color(10,8,16,215);g.fillRoundRect(x,y,bw,bh,10,10);g.color=Color(174,118,62,180);g.drawRoundRect(x,y,bw,bh,10,10)}
+                fun center(text:String,y:Int,size:Int=20,col:Color=pale){g.font=Font("Segoe UI",Font.BOLD,size);line(text,(w-g.fontMetrics.stringWidth(text))/2,y,size,col,true)}
+                when(s.mode){
+                    GameMode.MENU,GameMode.OPTIONS,GameMode.CODEX,GameMode.PAUSED,GameMode.CHOICE,GameMode.DEAD -> {
+                        val layout=when(s.mode){GameMode.CHOICE->3;GameMode.DEAD->4;GameMode.PAUSED->if(s.stageCleared)5 else 2;else->1}
+                        plate(72,40,816,464);center(when(layout){1->"EMBER ABYSS";2->"PAUZA";3->"WYBIERZ DAR OTCHŁANI";4->"OTCHŁAŃ CIĘ POCHŁONĘŁA";else->"ETAP UKOŃCZONY"},if(layout==1)98 else 120,if(layout==1)44 else 34,gold)
+                        if(layout==1){center("REMIX / WINDOWS / EKSPERYMENT 0.2",127,14,ice);center("Rekord "+String.format("%.1f s",profile.bestTimeSec)+"  •  Odłamki "+profile.ashShards,151,14,pale)}
+                        if(layout==4)center("Czas "+String.format("%.1f s",s.timeSec)+"  •  Pokonani "+s.kills,242,22,ice)
+                        if(layout==5)center("Gwiazdki: "+s.stageStarsEarned+" / 3  •  +"+s.stageRewardShards+" odłamków",250,19,ice)
+                        if(layout==2)center("WASD / mysz / LPM  •  F11 ekran  •  F7 czułość",195,17,ice)
+                        val menuLabels=mapOf(1 to "ROZPOCZNIJ / ENTER",2 to ("AKT: "+settings.effectiveStage().title.take(25)),3 to ("KLASA: "+settings.selectedClass.displayName),4 to ("BROŃ: "+settings.effectiveWeapon().title),5 to ("GRAFIKA: "+settings.quality.label),6 to ("TRYB: "+if(settings.endlessMode)"PRZETRWANIE" else "KAMPANIA"),7 to ("EKRAN: "+fw+" × "+fh),8 to ("MYSZ: "+String.format("%.2f",settings.sensitivity)),9 to ("PĘD: "+if(momentum)"WŁĄCZONY" else "KLASYCZNY"))
+                        for(b in DesktopRules.buttons(layout)){
+                            val idx=b.id()-11;val choice=if(layout==3)s.choices.getOrNull(idx) else null
+                            if(layout==3&&idx in 0..2&&choice==null)continue
+                            g.color=if(hover==b.id())Color(90,51,28,245) else Color(24,18,23,240);g.fillRoundRect(b.x(),b.y(),b.w(),b.h(),10,10)
+                            g.color=if(hover==b.id()||b.id()==1)gold else Color(120,87,64);g.drawRoundRect(b.x(),b.y(),b.w(),b.h(),10,10)
+                            val label=if(layout==1)menuLabels[b.id()]?:"" else choice?.title?:when(b.id()){1->when(layout){2->"WZNÓW";5->"KOLEJNY ETAP";else->"NOWA PRÓBA"};10->"MENU GŁÓWNE";14->if(layout==3)"LOSUJ PONOWNIE ("+s.rerollsRemaining+")" else "POWTÓRZ";else->""}
+                            val size=if(b.id()==1)22 else 15;g.font=Font("Segoe UI",Font.BOLD,size)
+                            line(label,if(choice!=null)b.x()+18 else b.x()+(b.w()-g.fontMetrics.stringWidth(label))/2,if(choice!=null)b.y()+25 else b.y()+b.h()/2+size/3,size,if(b.id()==1)gold else pale,true)
+                            if(choice!=null)line(choice.description.take(90),b.x()+18,b.y()+49,13,pale)
+                        }
+                        if(layout==1)center("F11 pełny ekran  •  F6 rozdzielczość  •  F7 czułość  •  F9 pęd",489,13,ice)
+                    }
+                    else -> {
+                        plate(12,12,270,115);line("%.1f s   •   FALA %d".format(s.timeSec,s.wave),26,39,23,gold,true)
+                        line("Tarcza ${"%.1f".format(s.shield)} / ${"%.1f".format(s.maxShield)}  ·  Klejnoty ${s.gems}",26,67)
+                        line("POZ. ${s.level}    POK. ${s.kills}    ${s.activeWeaponName}",26,96,14,ice,true)
+                        plate(w-240,12,228,100);line("ULT ${(s.ultCharge*100).toInt().coerceIn(0,100)}%  •  DZWON ${(s.bellCharge*100).toInt().coerceIn(0,100)}%",w-226,39,15,gold,true)
+                        line("${s.fpsEstimate} FPS  •  ${s.difficultyLabel}",w-226,67,14)
+                        line("PĘD "+String.format("%.1f",speed)+" m/s  •  "+fw+"×"+fh,w-226,88,13,ice,true);if(s.stageObjectiveText.isNotBlank()){plate(12,134,270,62);line(s.stageTitle.take(28),26,158,15,gold,true);line(s.stageObjectiveText.take(36),26,181,14,ice)};if(s.bossActive){plate(240,15,480,45);center(s.bossName,35,16,gold);g.color=Color(130,20,35);g.fillRect(254,43,((452*s.bossHpRatio).coerceIn(0f,452f)).toInt(),5)}
+                        if(s.mode==GameMode.PLAYING){g.color=if(s.hitMarker>0)gold else pale;g.drawLine(w/2-9,h/2,w/2-3,h/2);g.drawLine(w/2+3,h/2,w/2+9,h/2);g.drawLine(w/2,h/2-9,w/2,h/2-3);g.drawLine(w/2,h/2+3,w/2,h/2+9)}
+                        if(s.subtitleText.isNotBlank())center(s.subtitleText.take(100),h-65,16,ice)
+                        if(s.narratorLine.isNotBlank())center(s.narratorLine.take(105),h-90,15,pale)
+                        if(s.mode==GameMode.CUTSCENE_INTRO||s.mode==GameMode.CUTSCENE_BOSS){center(s.cutsceneTitle,h/2-20,35,gold);center(s.cutsceneSubtitle.take(100),h/2+22,16)}
+                        line("WASD  •  LPM  •  SHIFT  •  SPACJA  •  B / E / PPM  •  ESC",16,h-15,12,ice)
+                    }
+                }
+            }finally{g.dispose()}
+            pixels.clear()
+            for(a in (panel.raster.dataBuffer as java.awt.image.DataBufferInt).data){pixels.put((a shr 16).toByte()).put((a shr 8).toByte()).put(a.toByte()).put((a ushr 24).toByte())}
+            pixels.flip();glBindTexture(GL_TEXTURE_2D,tex);glTexSubImage2D(GL_TEXTURE_2D,0,0,0,pw,ph,GL_RGBA,GL_UNSIGNED_BYTE,pixels)
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER,0);val vw=DesktopRules.viewW(fw,fh);val vh=DesktopRules.viewH(fw,fh);glViewport((fw-vw)/2,(fh-vh)/2,vw,vh)
+        glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA)
+        glUseProgram(program);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,tex);glUniform1i(glGetUniformLocation(program,"overlay"),0);glBindVertexArray(vao);glDrawArrays(GL_TRIANGLES,0,3)
+        glBindVertexArray(0);glDisable(GL_BLEND);glEnable(GL_DEPTH_TEST);glEnable(GL_CULL_FACE)
+    }
+    fun release(){glDeleteTextures(tex);glDeleteVertexArrays(vao);glDeleteProgram(program)}
+}
+
+fun main(args:Array<String>){
+    val smoke="--smoke" in args
+    val smokePath=args.getOrNull(args.indexOf("--smoke")+1)?.takeUnless{it.startsWith("--")}
+    val folder=if(smoke) File(smokePath?:"desktop-smoke").apply{mkdirs()} else File(System.getenv("LOCALAPPDATA")?:System.getProperty("user.home"),"EmberAbyss-AIStudio").apply{mkdirs()}
+    val store=ProfileStore(folder);var profile=store.loadOrDetect()
+    val audio=AudioEngine3D()
+    var snapshot=HudSnapshot()
+        lateinit var sim:GameSimulation
+    sim=GameSimulation(audio,{result->
+        if(!smoke){
+            profile=store.recordRun(profile.copy(settings=sim.settings),result)
+            if(sim.stageCleared)profile=store.recordStageClear(profile,sim.activeStage,sim.stageStarsEarned,0)
+            store.save(profile)
+            sim.bestTimeSec=profile.bestTimeSec;sim.metaRanks=profile.metaRanks;sim.bestiaryKills=profile.bestiaryKills;sim.forgedRunes=profile.forgedRunes
+        }
+    })
+    sim.settings=profile.settings.copy(autoFire=false,gyroEnabled=false,simpleMobileControls=false);sim.metaRanks=profile.metaRanks;sim.bestiaryKills=profile.bestiaryKills;sim.forgedRunes=profile.forgedRunes;sim.bestTimeSec=profile.bestTimeSec
+    val err=GLFWErrorCallback.createPrint(System.err).set()
+    check(glfwInit()){"Could not initialize native GLFW"}
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);glfwWindowHint(GLFW_VISIBLE,if(smoke) GLFW_FALSE else GLFW_TRUE)
+    val display=glfwGetVideoMode(glfwGetPrimaryMonitor());val requestedW=if(smoke)1920 else minOf(1920,display?.width()?:1920);val requestedH=if(smoke)1080 else minOf(1080,display?.height()?:1080);val win=glfwCreateWindow(requestedW,requestedH,"Ember Abyss • AI Studio Windows",0,0);check(win!=0L){"Could not create OpenGL window"}
+    glfwMakeContextCurrent(win);GL.createCapabilities();glfwSwapInterval(if(smoke)0 else 1);glfwSetWindowSizeLimits(win,960,540,GLFW_DONT_CARE,GLFW_DONT_CARE)
+    println("Native OpenGL: "+glGetString(GL_RENDERER)+" / "+glGetString(GL_VERSION))
+    val renderer=EmberRenderer(sim){snapshot=it};renderer.onSurfaceCreated()
+    val hud=DesktopHud();val fwBuf=IntArray(1);val fhBuf=IntArray(1);glfwGetFramebufferSize(win,fwBuf,fhBuf);var fbw=fwBuf[0].coerceAtLeast(1);var fbh=fhBuf[0].coerceAtLeast(1)
+    renderer.onSurfaceChanged(fbw,fbh)
+    glfwSetFramebufferSizeCallback(win){_,w,h->if(w>0&&h>0){fbw=w;fbh=h;renderer.onSurfaceChanged(w,h)}}
+    var lastX=0.0;var lastY=0.0;var firstMouse=true;var grabbed=false;var focused=true;var hover=0;var blockFire=true;var fullscreen=false;var windowWidth=requestedW;var windowHeight=requestedH;var windowX=80;var windowY=80;var resolutionIndex=1;sim.desktopMomentum=true
+    fun mouseCapture(value:Boolean){if(grabbed==value)return;grabbed=value;firstMouse=true;blockFire=true;sim.input.pendingYawDelta=0f;sim.input.pendingPitchDelta=0f;glfwSetInputMode(win,GLFW_CURSOR,if(value)GLFW_CURSOR_DISABLED else GLFW_CURSOR_NORMAL);if(glfwRawMouseMotionSupported())glfwSetInputMode(win,GLFW_RAW_MOUSE_MOTION,if(value)GLFW_TRUE else GLFW_FALSE)}
+        fun layoutMode()=when(sim.mode){GameMode.MENU,GameMode.OPTIONS,GameMode.CODEX->1;GameMode.PAUSED->if(sim.stageCleared)5 else 2;GameMode.CHOICE->3;GameMode.DEAD->4;else->0}
+    val ww=IntArray(1);val wh=IntArray(1)
+    fun buttonAt(x:Double,y:Double):Int{glfwGetWindowSize(win,ww,wh);return DesktopRules.buttonAt(ww[0],wh[0],x,y,layoutMode())}
+    glfwSetCursorPosCallback(win){_,x,y->if(grabbed&&focused){if(!firstMouse){sim.input.pendingYawDelta+=DesktopRules.lookDelta(x-lastX);sim.input.pendingPitchDelta+=DesktopRules.lookDelta(y-lastY)};lastX=x;lastY=y;firstMouse=false}else{hover=buttonAt(x,y)}}
+    glfwSetWindowFocusCallback(win){_,f->focused=f;if(!f){mouseCapture(false);sim.input.firing=false;sim.input.jumpPressed=false;sim.input.dashPressed=false;sim.input.ultPressed=false;sim.input.bellPressed=false;sim.input.altFirePressed=false;if(sim.mode==GameMode.PLAYING)sim.mode=GameMode.PAUSED};firstMouse=true;blockFire=true}
+    fun toggleFullscreen(){val monitor=glfwGetPrimaryMonitor();val mode=glfwGetVideoMode(monitor)?:return
+        if(!fullscreen){glfwGetWindowSize(win,ww,wh);windowWidth=ww[0];windowHeight=wh[0];glfwGetWindowPos(win,ww,wh);windowX=ww[0];windowY=wh[0];glfwSetWindowMonitor(win,monitor,0,0,mode.width(),mode.height(),mode.refreshRate())}
+        else glfwSetWindowMonitor(win,0L,windowX,windowY,windowWidth,windowHeight,GLFW_DONT_CARE)
+        fullscreen=!fullscreen;firstMouse=true;blockFire=true}
+    fun nextResolution(){if(fullscreen)toggleFullscreen();val sizes=listOf(1280 to 720,1600 to 900,1920 to 1080,2560 to 1440,3840 to 2160);val mode=glfwGetVideoMode(glfwGetPrimaryMonitor());val valid=sizes.filter{it.first<=(mode?.width()?:1920)&&it.second<=(mode?.height()?:1080)}.ifEmpty{listOf(1280 to 720)};resolutionIndex=(resolutionIndex+1)%valid.size;val size=valid[resolutionIndex];glfwSetWindowSize(win,size.first,size.second);blockFire=true;firstMouse=true}
+    var lastMode=GameMode.MENU
+    fun saveSettings(){if(!smoke){profile=profile.copy(settings=sim.settings);store.save(profile)}}
+    fun keyPress(key:Int,action:Int=GLFW_PRESS){
+        if(action==GLFW_PRESS)when(key){
+            GLFW_KEY_ENTER->when(sim.mode){GameMode.MENU,GameMode.DEAD->{saveSettings();if(!profile.introSeen){profile=store.markIntroSeen(profile);sim.startIntroCutscene(true)}else sim.startRun()};GameMode.PAUSED->if(sim.stageCleared){sim.advanceToNextStage();saveSettings()};GameMode.CUTSCENE_INTRO,GameMode.CUTSCENE_BOSS->sim.skipCutscene();else->Unit}
+            GLFW_KEY_ESCAPE->when(sim.mode){GameMode.PLAYING->sim.mode=GameMode.PAUSED;GameMode.PAUSED->if(!sim.stageCleared)sim.mode=GameMode.PLAYING;GameMode.MENU->glfwSetWindowShouldClose(win,true);else->sim.skipCutscene()}
+            GLFW_KEY_M->if(sim.mode==GameMode.PAUSED||sim.mode==GameMode.DEAD)sim.mode=GameMode.MENU
+            GLFW_KEY_SPACE->if(sim.mode==GameMode.PLAYING)sim.input.jumpPressed=true
+            GLFW_KEY_LEFT_SHIFT->if(sim.mode==GameMode.PLAYING)sim.input.dashPressed=true
+            GLFW_KEY_E->if(sim.mode==GameMode.PLAYING)sim.input.ultPressed=true
+            GLFW_KEY_B->if(sim.mode==GameMode.PLAYING)sim.input.bellPressed=true
+            GLFW_KEY_R->if(sim.mode==GameMode.CHOICE)sim.rerollChoices() else if(sim.mode==GameMode.PAUSED&&sim.stageCleared)sim.startRun(true)
+            GLFW_KEY_1,GLFW_KEY_2,GLFW_KEY_3->if(sim.mode==GameMode.CHOICE)snapshot.choices.getOrNull(key-GLFW_KEY_1)?.let(sim::selectChoice)
+            GLFW_KEY_F11->toggleFullscreen();GLFW_KEY_F6->nextResolution();GLFW_KEY_F7->{sim.settings=sim.settings.copy(sensitivity=if(sim.settings.sensitivity>=2f).25f else sim.settings.sensitivity+.25f);saveSettings()};GLFW_KEY_F9->{sim.desktopMomentum=!sim.desktopMomentum};GLFW_KEY_F1->{sim.settings=sim.settings.copy(autoFire=!sim.settings.autoFire);saveSettings()}
+            GLFW_KEY_F2->{val q=QualityPreset.entries;sim.settings=sim.settings.copy(quality=q[(sim.settings.quality.ordinal+1)%q.size]);saveSettings()}
+            GLFW_KEY_F3->if(sim.mode==GameMode.MENU){sim.settings=sim.settings.copy(endlessMode=!sim.settings.endlessMode);saveSettings()};GLFW_KEY_F4->if(sim.mode==GameMode.MENU){sim.settings=sim.settings.copy(selectedWeaponId=(sim.settings.selectedWeaponId+1)%WeaponDef.entries.size);saveSettings()}
+            GLFW_KEY_LEFT,GLFW_KEY_RIGHT->if(sim.mode==GameMode.MENU){val st=CampaignStage.entries;val i=(sim.settings.selectedStageId+if(key==GLFW_KEY_RIGHT)1 else st.size-1)%st.size;if(profile.isStageUnlocked(st[i]))sim.settings=sim.settings.copy(selectedStageId=i)}
+            GLFW_KEY_UP,GLFW_KEY_DOWN->if(sim.mode==GameMode.MENU){val cl=PlayerClass.entries;val pc=cl[(sim.settings.selectedClass.ordinal+if(key==GLFW_KEY_UP)1 else cl.size-1)%cl.size];sim.settings=sim.settings.copy(selectedClass=pc)}
+        }
+    }
+        fun click(id:Int){when(id){1->if(sim.mode==GameMode.PAUSED&&!sim.stageCleared)keyPress(GLFW_KEY_ESCAPE) else keyPress(GLFW_KEY_ENTER);2->keyPress(GLFW_KEY_RIGHT);3->keyPress(GLFW_KEY_UP);4->keyPress(GLFW_KEY_F4);5->keyPress(GLFW_KEY_F2);6->keyPress(GLFW_KEY_F3);7->keyPress(GLFW_KEY_F11);8->keyPress(GLFW_KEY_F7);9->keyPress(GLFW_KEY_F9);10->keyPress(GLFW_KEY_M);11,12,13->keyPress(GLFW_KEY_1+id-11);14->keyPress(GLFW_KEY_R)};blockFire=true;hover=0}
+    glfwSetKeyCallback(win){_,key,_,action,_->keyPress(key,action)}
+    val mx=DoubleArray(1);val my=DoubleArray(1)
+    glfwSetMouseButtonCallback(win){_,button,action,_->if(action==GLFW_PRESS&&focused){if(sim.mode==GameMode.PLAYING&&grabbed){if(button==GLFW_MOUSE_BUTTON_RIGHT&&!blockFire)sim.input.altFirePressed=true}else if(button==GLFW_MOUSE_BUTTON_LEFT){glfwGetCursorPos(win,mx,my);click(buttonAt(mx[0],my[0]))}}}
+    glfwSetScrollCallback(win){_,_,y->if(sim.mode==GameMode.MENU&&y!=0.0)keyPress(GLFW_KEY_F4)}
+    try {
+        if(!smoke)audio.start()
+        var frames=0;val start=System.nanoTime()
+        while(!glfwWindowShouldClose(win)) {
+            glfwPollEvents()
+            if(sim.mode!=lastMode){lastMode=sim.mode;mouseCapture(sim.mode==GameMode.PLAYING&&focused);audio.setPaused(sim.mode==GameMode.PAUSED||sim.mode==GameMode.CHOICE)}
+            if(sim.mode==GameMode.PLAYING){
+                fun held(k:Int)=if(glfwGetKey(win,k)==GLFW_PRESS)1f else 0f
+                sim.input.moveX=held(GLFW_KEY_D)-held(GLFW_KEY_A);sim.input.moveY=held(GLFW_KEY_W)-held(GLFW_KEY_S);if(glfwGetMouseButton(win,GLFW_MOUSE_BUTTON_LEFT)!=GLFW_PRESS&&glfwGetMouseButton(win,GLFW_MOUSE_BUTTON_RIGHT)!=GLFW_PRESS)blockFire=false;sim.input.firing=focused&&!blockFire&&glfwGetMouseButton(win,GLFW_MOUSE_BUTTON_LEFT)==GLFW_PRESS;if(!focused){sim.input.moveX=0f;sim.input.moveY=0f}
+            }else{sim.input.moveX=0f;sim.input.moveY=0f;sim.input.firing=false}
+            if(smoke&&frames==90){sim.startRun(true);sim.input.moveY=1f}
+            if(smoke&&frames>90&&sim.mode==GameMode.PLAYING){sim.input.moveX=.35f;sim.input.firing=true}
+            renderer.onDrawFrame()
+            hud.draw(snapshot,sim.settings,profile,fbw,fbh,hover,hypot(sim.vx,sim.vz),sim.desktopMomentum,force=smoke&&frames==500)
+            if(smoke&&frames==500){
+                val buffer=BufferUtils.createByteBuffer(fbw*fbh*4);glReadPixels(0,0,fbw,fbh,GL_RGBA,GL_UNSIGNED_BYTE,buffer)
+                val img=BufferedImage(fbw,fbh,BufferedImage.TYPE_INT_RGB)
+                var colored=0
+                for(y in 0 until fbh)for(x in 0 until fbw){val i=(y*fbw+x)*4;val r=buffer.get(i).toInt() and 255;val g=buffer.get(i+1).toInt() and 255;val b=buffer.get(i+2).toInt() and 255;if(maxOf(r,g,b)>40)colored++;img.setRGB(x,fbh-1-y,(r shl 16)or(g shl 8)or b)}
+                ImageIO.write(img,"png",File(folder,"native-desktop.png"))
+                check(colored>fbw*fbh/100){"Blank render: "+colored}
+                check(sim.mode==GameMode.PLAYING||sim.mode==GameMode.FLY_IN){"Unexpected mode "+sim.mode}
+                val result="DESKTOP SMOKE PASS: frames=$frames, pixels=$colored, mode=${sim.mode}, time=${sim.runTime}";check(sim.runTime>1f){"Simulation did not advance"};check(store.importEmber1(store.exportEmber1(profile)).isSuccess){"Profile round-trip failed"};println(result);File(folder,"desktop-smoke-result.txt").writeText(result)
+                break
+            }
+            if(smoke&&(System.nanoTime()-start)>120_000_000_000L)error("smoke timeout")
+            glfwSwapBuffers(win);frames++
+        }
+    }finally{audio.stop();hud.release();renderer.release();glfwDestroyWindow(win);glfwTerminate();err.free()}
+}
