@@ -35,3 +35,6 @@ This module is a desktop fork of the exact source at Android main 7fbe9a0;
 later Android changes require deliberate integration. Android-only voice and
 gyro adapters are omitted; full Compose UI parity and manual interaction,
 monitor/ultrawide validation remain follow-up tasks.
+
+### Desktop 0.4 navigation
+Use the mouse or Tab / Up / Down / Enter; Escape returns. The home menu offers campaign selection, survival, class dossier, permanent upgrade forge, settings and confirmed exit. Locked missions remain inaccessible until the profile earns them. Settings include quality, fullscreen/resolution, mouse sensitivity and momentum; session-only display/momentum switches are not persisted.
