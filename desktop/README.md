@@ -1,4 +1,4 @@
-# Remix EMBER ABYSS — Windows Hybrid 0.2.0
+# Remix EMBER ABYSS — Windows Hybrid 0.3.0
 
 This standalone desktop module is the experimental native Windows port of Remix,
 not the Unity game. Original Android source, Gradle configuration and saves are
@@ -16,7 +16,7 @@ From this directory:
 The build resolves explicitly SHA-256-pinned jars from Maven Central, first reusing
 the local Gradle cache and optional -SeedDirectory. With all deps cached use
 -NoNetwork. The script compiles sources from scratch into a unique build directory,
-runs eight pure desktop checks and, with -Smoke -Package, launches the resulting
+runs 18 pure desktop checks and, with -Smoke -Package, launches the resulting
 native EXE with an isolated smoke-test profile. A compatible OpenGL 3.3-capable
 GPU/driver is required. The output shows the ZIP location and SHA-256.
 For a JDK distribution with no jmods, supply -RuntimeImage with a working
@@ -26,7 +26,7 @@ The normal profile remains separate from Android and the Unity FPS.
 Unzip **the entire directory** and double-click EmberAbyssAIStudio.exe.
 Use WASD, mouse, LMB, RMB (ALT), Space (jump), Shift (dash), E (ultimate),
 B (bell). F6 changes resolution, F7 sensitivity, F9 optional air momentum,
-F11 fullscreen. Menu buttons support mouse; arrows and Enter still work.
+F11 fullscreen. F5 opens options from menu or pause; F8 opens the hero card in the menu. The hero card links to the Ash Workshop for nine existing permanent upgrades. Options support persistent aim assist, auto-attack, blur, depth of field, HDR rendering, adaptive resolution, FOV, and reduced shake. Menu buttons support mouse; arrows and Enter still work.
 
 ## Verified baseline
 
