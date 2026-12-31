@@ -11,3 +11,10 @@ Next: test true interactive options, restore full original menu art/3D codex/sto
 # 0.3.0 — Desktop progression and presentation
 
 Exposes existing simulation damage-number snapshots as projected, bounded combat labels, plus actual run XP progress. Native options screen uses existing persistent settings (F5). Class dossier (F8) shows actual class passive, shield, speed, ultimate and weapon parameters, alongside class mastery. The Ash Workshop uses the existing profile purchase method and nine actual meta-upgrades with visible price/rank and affordability; no balance or save-schema change. Android and original rendering path unchanged. Smoke validates controller dispatch, settings toggle/restore, purchases and insufficient-funds rejection in an isolated test profile.
+
+## 0.4.0 — Desktop menu redesign
+- Full-height left navigation over the live native 3D arena, with visible profile summary.
+- Campaign mission selector uses existing CampaignStage IDs and profile unlocks; nine missions, no artificial unlocks. Separate Survival launch, exit confirmation.
+- Mouse, Tab, Up/Down and Enter use the same dispatch; Escape closes sheets and returns to menu. Pause retains existing stop/resume.
+- Class and weapon selection exposed in dossier; forge reachable directly. Options expose quality, fullscreen, resolution, mouse sensitivity, and momentum along with existing switches. Fullscreen/resolution and momentum are session settings.
+- No changes to Android, game simulation or renderer source. No Unity or emulator.
