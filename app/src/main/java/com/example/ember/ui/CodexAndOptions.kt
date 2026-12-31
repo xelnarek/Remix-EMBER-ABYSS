@@ -108,6 +108,9 @@ fun OptionsOverlay(
     onUpdateSettings: (GameSettings) -> Unit,
     onAutoDetect: () -> String,
     onPurchaseMeta: (MetaUpgrade) -> Result<Unit>,
+    onRespecMeta: () -> Result<Unit> = { Result.failure(UnsupportedOperationException()) },
+    onUnlockTalent: (com.example.ember.model.ClassTalent) -> Result<Unit> = { Result.failure(UnsupportedOperationException()) },
+    onToggleTalent: (com.example.ember.model.ClassTalent) -> Result<Unit> = { Result.failure(UnsupportedOperationException()) },
     onForgeRune: (com.example.ember.model.ForgedRune) -> Result<Unit>,
     onPurchaseSkin: (com.example.ember.model.WeaponSkin) -> Result<Unit>,
     onExportEmber1: () -> String,
@@ -691,6 +694,9 @@ fun OptionsOverlay(
                         IconToggleRow(Icons.Outlined.TrackChanges, stringResource(R.string.opt_threat_arc), settings.threatArc, "toggle_threat_arc") {
                             onUpdateSettings(settings.copy(threatArc = it))
                         }
+                        IconToggleRow(Icons.Outlined.DisplaySettings, stringResource(R.string.opt_compact_hud), settings.compactHud, "toggle_compact_hud") {
+                            onUpdateSettings(settings.copy(compactHud = it))
+                        }
                         IconToggleRow(Icons.Outlined.CenterFocusStrong, "Wskazówki startowe na ekranie", settings.tutorialHints, "toggle_tutorial_hints") {
                             onUpdateSettings(settings.copy(tutorialHints = it))
                         }
@@ -784,302 +790,16 @@ fun OptionsOverlay(
                     }
 
                     3 -> {
-                        // Ash Altar permanent meta-progression tab
-                        GothicPanel(topAccent = BellAmethystBright, bottomAccent = EmberGold, contentPadding = 14.dp) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    SectionLabel("OŁTARZ POPIOŁU")
-                                    Text(
-                                        text = "Stałe błogosławieństwa dla wszystkich 7 klas. Zdobywaj odłamki za fale, elity i bossy.",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                                        color = AshText
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                BadgeChip("✦ ${profile.ashShards}", EmberGold)
-                            }
-                        }
-
-                        MetaUpgrade.entries.forEach { u ->
-                            val rank = profile.metaRank(u)
-                            val maxed = rank >= u.maxRank
-                            val cost = u.baseCost + rank * u.costStep
-                            val canBuy = !maxed && profile.ashShards >= cost
-                            val accent = Color(u.accentHex)
-                            val frac = rank.toFloat() / u.maxRank.toFloat()
-
-                            GothicPanel(
-                                topAccent = if (maxed) EmberGold else accent,
-                                bottomAccent = if (canBuy) EmberGold else AshBorder,
-                                contentPadding = 12.dp,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                text = u.title.uppercase(),
-                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                color = BoneText
-                                            )
-                                            Text(
-                                                text = "$rank / ${u.maxRank}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = accent
-                                            )
-                                        }
-                                        Text(
-                                            text = u.desc,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                                            color = AshText
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(5.dp)
-                                                .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(3.dp))
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxHeight()
-                                                    .fillMaxWidth(frac.coerceIn(0f, 1f))
-                                                    .background(
-                                                        Brush.horizontalGradient(listOf(accent.copy(alpha = 0.7f), accent)),
-                                                        RoundedCornerShape(3.dp)
-                                                    )
-                                            )
-                                        }
-                                    }
-
-                                    Surface(
-                                        onClick = {
-                                            statusMsg = onPurchaseMeta(u).fold(
-                                                onSuccess = { "Ulepszono: ${u.title} (poz. ${rank + 1}/${u.maxRank})." },
-                                                onFailure = { it.message ?: "Nie można ulepszyć." }
-                                            )
-                                        },
-                                        enabled = canBuy,
-                                        color = if (maxed) {
-                                            EmberGold.copy(alpha = 0.18f)
-                                        } else if (canBuy) {
-                                            accent.copy(alpha = 0.28f)
-                                        } else {
-                                            ObsidianSurface
-                                        },
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(
-                                            width = 1.dp,
-                                            color = if (maxed) EmberGold else if (canBuy) accent else AshBorder
-                                        ),
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .widthIn(min = 82.dp)
-                                            .testTag("meta_${u.name.lowercase()}")
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 10.dp)
-                                        ) {
-                                            Text(
-                                                text = if (maxed) "MAKS." else "✦ $cost",
-                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                color = if (maxed) EmberGold else if (canBuy) BoneText else AshText
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // Weapon Skins shop (live 3D FPP weapon finish)
-                        GothicPanel(topAccent = EmberCopper, bottomAccent = EmberGold, contentPadding = 14.dp) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                SectionLabel("SKÓRKI BRONI (WYGLĄD 3D)")
-                                Text(
-                                    text = "Odblokuj mroczne wykończenia metalu, kości i krwi dla wszystkich broni w widoku FPP.",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                                    color = AshText
-                                )
-                            }
-                        }
-
-                        com.example.ember.model.WeaponSkin.entries.forEach { skin ->
-                            val owned = profile.ownsWeaponSkin(skin)
-                            val equipped = profile.settings.selectedWeaponSkin == skin.name
-                            val canAfford = owned || profile.ashShards >= skin.cost
-                            val accent = Color(skin.accentHex)
-                            GothicPanel(
-                                topAccent = if (equipped) EmberGold else accent,
-                                bottomAccent = if (equipped) EmberGold else if (owned) accent else AshBorder,
-                                contentPadding = 12.dp,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .background(accent, RoundedCornerShape(6.dp))
-                                            .border(1.dp, if (equipped) EmberGold else BoneText.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                    )
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = skin.title.uppercase(),
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            color = if (equipped) EmberGold else BoneText
-                                        )
-                                        Text(
-                                            text = skin.description,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                                            color = AshText
-                                        )
-                                    }
-                                    Surface(
-                                        onClick = {
-                                            statusMsg = onPurchaseSkin(skin).fold(
-                                                onSuccess = {
-                                                    if (owned) "Założono skórkę: ${skin.title}."
-                                                    else "Odblokowano i założono: ${skin.title}."
-                                                },
-                                                onFailure = { it.message ?: "Brak Odłamków." }
-                                            )
-                                        },
-                                        enabled = !equipped && canAfford,
-                                        color = when {
-                                            equipped -> EmberGold.copy(alpha = 0.22f)
-                                            owned -> accent.copy(alpha = 0.22f)
-                                            canAfford -> accent.copy(alpha = 0.28f)
-                                            else -> ObsidianSurface
-                                        },
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(
-                                            width = 1.dp,
-                                            color = if (equipped) EmberGold else if (canAfford) accent else AshBorder
-                                        ),
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .widthIn(min = 92.dp)
-                                            .testTag("skin_${skin.name.lowercase()}")
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 10.dp)
-                                        ) {
-                                            Text(
-                                                text = when {
-                                                    equipped -> "AKTYWNA"
-                                                    owned -> "ZAŁÓŻ"
-                                                    else -> "✦ ${skin.cost}"
-                                                },
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = if (equipped) EmberGold else if (canAfford) BoneText else AshText
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // Relic Forge (ForgedRune crafting)
-                        GothicPanel(topAccent = ShieldCyan, bottomAccent = BellAmethystBright, contentPadding = 14.dp) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                SectionLabel("KUŹNIA RELIKTÓW (RUNY BRONI)")
-                                Text(
-                                    text = "Przekuj stałe runy wzmacniające konkretne bronie i ich synergie.",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                                    color = AshText
-                                )
-                            }
-                        }
-
-                        com.example.ember.model.ForgedRune.entries.forEach { rune ->
-                            val forged = profile.isRuneForged(rune)
-                            val canForge = !forged && profile.ashShards >= rune.cost
-                            val accent = Color(rune.accentHex)
-                            GothicPanel(
-                                topAccent = if (forged) EmberGold else accent,
-                                bottomAccent = if (canForge) accent else AshBorder,
-                                contentPadding = 12.dp,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                text = rune.title.uppercase(),
-                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                color = if (forged) EmberGold else BoneText,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Text(
-                                                text = rune.targetWeapon.title,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = accent
-                                            )
-                                        }
-                                        Text(
-                                            text = rune.bonusDesc,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                                            color = AshText
-                                        )
-                                    }
-                                    Surface(
-                                        onClick = {
-                                            statusMsg = onForgeRune(rune).fold(
-                                                onSuccess = { "Przekuto: ${rune.title}." },
-                                                onFailure = { it.message ?: "Nie można przekuć runy." }
-                                            )
-                                        },
-                                        enabled = canForge,
-                                        color = if (forged) EmberGold.copy(alpha = 0.20f) else if (canForge) accent.copy(alpha = 0.28f) else ObsidianSurface,
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(1.dp, if (forged) EmberGold else if (canForge) accent else AshBorder),
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .widthIn(min = 92.dp)
-                                            .testTag("rune_${rune.name.lowercase()}")
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 10.dp)
-                                        ) {
-                                            Text(
-                                                text = if (forged) "PRZEKUTA" else "✦ ${rune.cost}",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = if (forged) EmberGold else if (canForge) BoneText else AshText
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        ForgeAltarSection(
+                            profile = profile,
+                            onPurchaseMeta = onPurchaseMeta,
+                            onRespecMeta = onRespecMeta,
+                            onUnlockTalent = onUnlockTalent,
+                            onToggleTalent = onToggleTalent,
+                            onForgeRune = onForgeRune,
+                            onPurchaseSkin = onPurchaseSkin,
+                            onStatusMessage = { msg -> statusMsg = msg }
+                        )
                     }
 
                     4 -> {

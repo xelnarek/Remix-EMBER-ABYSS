@@ -1300,6 +1300,11 @@ class EmberRenderer(
             GLES30.glUniform1f(en.loc("uDissolve"), sim.eDissolve[i])
             GLES30.glUniform1f(en.loc("uTelegraph"), sim.eTelegraph[i])
             GLES30.glUniform1f(en.loc("uPulsePhase"), sim.ePulsePhase[i])
+            val moveSpeedNorm = (kotlin.math.hypot(sim.eVx[i], sim.eVz[i]) / 8.5f).coerceIn(0f, 1.45f)
+            GLES30.glUniform1f(en.loc("uMovePhase"), sim.eMovePhase[i])
+            GLES30.glUniform1f(en.loc("uMoveSpeedNorm"), if (d > 0f) 0f else moveSpeedNorm)
+            GLES30.glUniform1f(en.loc("uAttackRecoil"), sim.eAttackRecoil[i])
+            GLES30.glUniform1i(en.loc("uEnemyArchetype"), enemyArchetypeFor(kind))
             GLES30.glUniform1i(en.loc("uStatusFlags"), sim.eStatus[i])
 
             when (kind) {
@@ -1328,6 +1333,24 @@ class EmberRenderer(
                 else -> lib.archon.draw()
             }
         }
+    }
+
+    private fun enemyArchetypeFor(kindId: Int): Int = when (kindId) {
+        EnemyKind.SPIDER.id,
+        EnemyKind.CINDER_MITE.id,
+        EnemyKind.MATRIARCH.id -> 1
+
+        EnemyKind.CULTIST.id,
+        EnemyKind.JUGGERNAUT.id,
+        EnemyKind.INQUISITOR.id,
+        EnemyKind.ASH_MARKSMAN.id,
+        EnemyKind.IRON_PHALANX.id,
+        EnemyKind.EXECUTIONER.id -> 2
+
+        EnemyKind.SERAPH.id,
+        EnemyKind.HERALD.id -> 3
+
+        else -> 0
     }
 
     private fun renderPhantoms() {
@@ -2177,6 +2200,10 @@ class EmberRenderer(
         GLES30.glUniform1f(en.loc("uHitFlash"), 0f)
         GLES30.glUniform1f(en.loc("uDissolve"), 0f)
         GLES30.glUniform1f(en.loc("uTelegraph"), 0.15f + 0.12f * sin(sim.menuOrbitTime * 3.0f))
+        GLES30.glUniform1f(en.loc("uMovePhase"), sim.menuOrbitTime * 2.2f)
+        GLES30.glUniform1f(en.loc("uMoveSpeedNorm"), 0.45f)
+        GLES30.glUniform1f(en.loc("uAttackRecoil"), max(0f, sin(sim.menuOrbitTime * 2.4f) - 0.72f) * 2.4f)
+        GLES30.glUniform1i(en.loc("uEnemyArchetype"), enemyArchetypeFor(sim.codexKind.id))
         GLES30.glUniform1i(en.loc("uStatusFlags"), 0)
         when (sim.codexKind.id) {
             EnemyKind.SQUID.id -> {

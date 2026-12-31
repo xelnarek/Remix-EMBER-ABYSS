@@ -82,4 +82,8 @@
     <string name="altar_forge_desc">Przekuwaj Odłamki Popiołu w stałe Runy Katalizatora, faworyzujące synergie i unikalne mechaniki broni.</string>
     <string name="altar_rune_forged">PRZEKUTA</string>
     <string name="opt_momentum_flow">Momentum Flow (pęd i sterowanie w powietrzu)</string>
+    <string name="opt_compact_hud">Kompaktowy HUD (łuk kciuka i wygaszanie cooldownów)</string>
+    <string name="altar_tab_talents">TALENTY KLAS</string>
+    <string name="altar_tab_relics">KUŹNIA I SKÓRKI</string>
+    <string name="altar_respec">ZWROT 100% ODŁAMKÓW</string>
 </resources>

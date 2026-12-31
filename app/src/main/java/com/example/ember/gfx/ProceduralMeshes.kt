@@ -628,30 +628,36 @@ object ProceduralMeshes {
 
     fun enemySpider(): MeshBuffer {
         val mb = MeshBuilder()
-        // Hunched bone-carapace + exposed thoracic rib spikes + bloated pustule abdomen
-        mb.addBox(0f, 0.26f, 0f, 1.08f, 0.56f, 1.38f)
-        mb.addBox(0f, 0.56f, -0.18f, 0.78f, 0.26f, 0.90f)
-        mb.addTumorNode(0f, 0.52f, -0.68f, 0.46f)
-        mb.addTumorNode(-0.26f, 0.62f, -0.45f, 0.24f)
-        mb.addTumorNode(0.28f, 0.48f, -0.78f, 0.22f)
-        mb.addTaperedSpike(0f, 0.54f, 0.18f, 0f, 1.24f, -0.38f, 0.34f, 0.025f, 4)
-        mb.addTaperedSpike(0f, 0.46f, -0.35f, 0f, 0.98f, -1.14f, 0.24f, 0.02f, 4)
-        // Curved mandible pincers & hanging underbelly hooks/tendrils
+        // Hunched bone-carapace + armored head plate + bloated segmented abdomen
+        mb.addBox(0f, 0.28f, 0.12f, 0.96f, 0.48f, 1.12f)
+        mb.addBox(0f, 0.56f, 0.05f, 0.70f, 0.22f, 0.78f)
+        mb.addLathe(
+            floatArrayOf(0.08f, 0.46f, 0.62f, 0.48f, 0.14f),
+            floatArrayOf(0.86f, 0.64f, 0.38f, 0.12f, -0.04f),
+            8, cx = 0f, cy = 0f, cz = -0.68f
+        )
+        mb.addTumorNode(-0.28f, 0.58f, -0.58f, 0.24f)
+        mb.addTumorNode(0.28f, 0.54f, -0.78f, 0.22f)
+        mb.addTaperedSpike(0f, 0.56f, 0.18f, 0f, 1.28f, -0.44f, 0.32f, 0.025f, 4)
+        mb.addTaperedSpike(0f, 0.48f, -0.42f, 0f, 1.04f, -1.24f, 0.22f, 0.02f, 4)
+        // Curved mandible pincers, chelicera fangs & 4 pairs of splayed articulated legs
         for (side in -1..1 step 2) {
-            mb.addTaperedSpike(side * 0.26f, 0.20f, 0.64f, side * 0.46f, 0.06f, 1.26f, 0.095f, 0.015f, 4)
-            mb.addTaperedSpike(side * 0.46f, 0.06f, 1.26f, side * 0.14f, 0.04f, 1.48f, 0.055f, 0.008f, 4)
-            mb.addBentTentacle(side * 0.25f, 0.04f, 0.12f, side * 0.62f, -0.34f, 0.28f, side * 0.45f, -0.76f, 0.72f, 0.075f, 0.045f, 0.012f)
-            mb.addMeatHook(side * 0.52f, 0.12f, -0.35f, scale = 0.72f, angleY = side * 0.6f)
-            for (k in -1..1) {
-                val zOff = k * 0.44f
-                val kneeX = side * 1.20f
-                val kneeY = 0.82f
-                val kneeZ = zOff * 1.22f
-                val footX = side * 1.66f
-                val footZ = zOff * 1.60f
-                mb.addTaperedSpike(side * 0.45f, 0.25f, zOff, kneeX, kneeY, kneeZ, 0.13f, 0.088f, 4)
-                mb.addTaperedSpike(kneeX, kneeY, kneeZ, kneeX + side * 0.20f, kneeY + 0.40f, kneeZ - 0.10f, 0.065f, 0.01f, 4)
-                mb.addTaperedSpike(kneeX, kneeY, kneeZ, footX, -0.78f, footZ, 0.088f, 0.024f, 4)
+            mb.addTaperedSpike(side * 0.24f, 0.22f, 0.64f, side * 0.50f, 0.08f, 1.32f, 0.105f, 0.016f, 4)
+            mb.addTaperedSpike(side * 0.50f, 0.08f, 1.32f, side * 0.12f, 0.02f, 1.56f, 0.06f, 0.008f, 4)
+            mb.addTaperedSpike(side * 0.14f, 0.32f, 0.66f, side * 0.22f, 0.52f, 0.92f, 0.06f, 0.01f, 4)
+            mb.addMeatHook(side * 0.48f, 0.14f, -0.42f, scale = 0.72f, angleY = side * 0.6f)
+            for (k in 0..3) {
+                val t = k / 3f
+                val zRoot = 0.42f - t * 0.96f
+                val spreadX = 1.18f + (if (k == 1 || k == 2) 0.24f else 0f)
+                val kneeX = side * spreadX
+                val kneeY = 0.88f + (if (k == 0) 0.14f else 0f)
+                val kneeZ = zRoot * 1.18f + (if (k == 0) 0.28f else if (k == 3) -0.32f else 0f)
+                val footX = side * (spreadX + 0.58f)
+                val footZ = kneeZ * 1.28f
+                mb.addTaperedSpike(side * 0.44f, 0.26f, zRoot, kneeX, kneeY, kneeZ, 0.125f, 0.082f, 4)
+                mb.addTaperedSpike(kneeX, kneeY, kneeZ, kneeX + side * 0.18f, kneeY + 0.42f, kneeZ - 0.08f, 0.06f, 0.01f, 4)
+                mb.addTaperedSpike(kneeX, kneeY, kneeZ, footX, -0.82f, footZ, 0.082f, 0.022f, 4)
             }
         }
         return mb.build()
@@ -789,39 +795,44 @@ object ProceduralMeshes {
 
     fun enemyCultist(): MeshBuffer {
         val mb = MeshBuilder()
-        // Hunched bone-spined fanatical robe + iron head-cage + hooked chains & writhing hem tentacles
+        // Hunched bone-spined fanatical robe + iron head-cage + hooded collar mantle & censer staff
         mb.addLathe(
-            floatArrayOf(0.76f, 0.64f, 0.44f, 0.52f, 0.36f, 0.32f, 0.04f),
-            floatArrayOf(-1.45f, -0.8f, -0.1f, 0.48f, 0.86f, 1.38f, 1.92f),
+            floatArrayOf(0.82f, 0.66f, 0.44f, 0.58f, 0.38f, 0.34f, 0.04f),
+            floatArrayOf(-1.45f, -0.8f, -0.1f, 0.52f, 0.92f, 1.42f, 1.98f),
             8
         )
+        // Hooded mantle overhang & lower stride greaves
+        mb.addBox(0f, 0.98f, 0.12f, 0.68f, 0.34f, 0.54f)
+        mb.addBox(-0.28f, -0.88f, 0.06f, 0.26f, 0.85f, 0.30f)
+        mb.addBox(0.28f, -0.88f, -0.06f, 0.26f, 0.85f, 0.30f)
         // Exposed hunched spinal ribs & iron cage bars around skull
         for (r in 0 until 4) {
             val ry = 0.25f + r * 0.22f
-            mb.addTaperedSpike(-0.28f, ry, -0.26f, 0f, ry + 0.12f, -0.52f, 0.055f, 0.025f, 4)
-            mb.addTaperedSpike(0.28f, ry, -0.26f, 0f, ry + 0.12f, -0.52f, 0.055f, 0.025f, 4)
+            mb.addTaperedSpike(-0.28f, ry, -0.26f, 0f, ry + 0.12f, -0.54f, 0.055f, 0.025f, 4)
+            mb.addTaperedSpike(0.28f, ry, -0.26f, 0f, ry + 0.12f, -0.54f, 0.055f, 0.025f, 4)
         }
-        mb.addTaperedSpike(-0.22f, 1.25f, 0f, -0.36f, 2.06f, -0.12f, 0.085f, 0.015f, 4)
-        mb.addTaperedSpike(0.22f, 1.25f, 0f, 0.36f, 2.06f, -0.12f, 0.085f, 0.015f, 4)
-        // Sacrifice shoulder hooks & lower hem tendrils
+        mb.addTaperedSpike(-0.24f, 1.28f, 0f, -0.44f, 2.18f, -0.14f, 0.09f, 0.015f, 4)
+        mb.addTaperedSpike(0.24f, 1.28f, 0f, 0.44f, 2.18f, -0.14f, 0.09f, 0.015f, 4)
+        // Sacrifice shoulder hooks, off-hand dagger & lower hem tendrils
         for (side in -1..1 step 2) {
-            mb.addTaperedSpike(side * 0.46f, 0.45f, 0f, side * 1.02f, 1.18f, -0.22f, 0.15f, 0.02f, 4)
-            mb.addMeatHook(side * 0.84f, 0.92f, -0.15f, scale = 0.9f, angleY = side * 0.5f)
+            mb.addTaperedSpike(side * 0.48f, 0.50f, 0f, side * 1.12f, 1.24f, -0.22f, 0.16f, 0.02f, 4)
+            mb.addMeatHook(side * 0.88f, 0.94f, -0.15f, scale = 0.92f, angleY = side * 0.5f)
             mb.addBentTentacle(side * 0.42f, -0.68f, 0.18f, side * 0.82f, -1.16f, 0.48f, side * 0.56f, -1.62f, 0.78f, 0.09f, 0.05f, 0.012f)
         }
+        mb.addTaperedSpike(-0.56f, 0.35f, 0.15f, -0.68f, 0.05f, 0.86f, 0.08f, 0.014f, 4)
         // Spiked torture censer staff
-        mb.addTaperedSpike(0.62f, -0.6f, 0.2f, 0.68f, 1.56f, 0.42f, 0.075f, 0.052f, 5)
+        mb.addTaperedSpike(0.64f, -0.6f, 0.2f, 0.70f, 1.64f, 0.46f, 0.08f, 0.054f, 5)
         mb.addLathe(
-            floatArrayOf(0.02f, 0.32f, 0.02f),
-            floatArrayOf(2.04f, 1.64f, 1.24f),
-            6, cx = 0.68f, cy = 0f, cz = 0.42f
+            floatArrayOf(0.02f, 0.34f, 0.02f),
+            floatArrayOf(2.12f, 1.70f, 1.28f),
+            6, cx = 0.70f, cy = 0f, cz = 0.46f
         )
-        mb.addMeatHook(0.68f, 1.28f, 0.42f, scale = 0.78f, angleY = 0.3f)
+        mb.addMeatHook(0.70f, 1.32f, 0.46f, scale = 0.80f, angleY = 0.3f)
         val segs = 12
         for (i in 0 until segs) {
             val a0 = (i.toFloat() / segs) * (PI * 2.0).toFloat()
             val a1 = ((i + 1).toFloat() / segs) * (PI * 2.0).toFloat()
-            mb.addTaperedSpike(cos(a0) * 0.74f, 1.15f + sin(a0) * 0.74f, -0.35f, cos(a1) * 0.74f, 1.15f + sin(a1) * 0.74f, -0.35f, 0.055f, 0.055f, 4)
+            mb.addTaperedSpike(cos(a0) * 0.80f, 1.20f + sin(a0) * 0.80f, -0.36f, cos(a1) * 0.80f, 1.20f + sin(a1) * 0.80f, -0.36f, 0.06f, 0.06f, 4)
         }
         return mb.build()
     }
@@ -853,29 +864,32 @@ object ProceduralMeshes {
 
     fun enemyJuggernaut(): MeshBuffer {
         val mb = MeshBuilder()
-        // Hulking iron executioner: rib-caged boiler torso, bloated shoulder boils, meat-hook chains & belt tendrils
-        mb.addBox(0f, 0.55f, 0f, 1.66f, 1.42f, 1.22f)
-        mb.addBox(0f, 0.52f, 0.64f, 1.16f, 0.88f, 0.26f)
-        mb.addBox(-0.50f, -0.58f, 0f, 0.48f, 1.08f, 0.58f)
-        mb.addBox(0.50f, -0.58f, 0f, 0.48f, 1.08f, 0.58f)
+        // Hulking iron executioner: broad shoulder pauldrons, rib-caged boiler torso, heavy armored greaves & spiked gauntlets
+        mb.addBox(0f, 0.58f, 0f, 1.72f, 1.44f, 1.24f)
+        mb.addBox(0f, 0.54f, 0.66f, 1.18f, 0.90f, 0.28f)
+        mb.addBox(-0.54f, -0.62f, 0.06f, 0.52f, 1.16f, 0.62f)
+        mb.addBox(0.54f, -0.62f, -0.06f, 0.52f, 1.16f, 0.62f)
         mb.addLathe(
-            floatArrayOf(0.05f, 0.40f, 0.48f, 0.32f),
-            floatArrayOf(1.86f, 1.58f, 1.26f, 1.08f),
+            floatArrayOf(0.05f, 0.44f, 0.52f, 0.36f),
+            floatArrayOf(1.94f, 1.62f, 1.28f, 1.08f),
             8
         )
         // Exposed front rib bars + dorsal tumor lumps
-        for (r in 0 until 3) {
-            val ry = 0.25f + r * 0.28f
-            mb.addTaperedSpike(-0.66f, ry, 0.62f, 0.66f, ry + 0.06f, 0.68f, 0.065f, 0.065f, 4)
+        for (r in 0 until 4) {
+            val ry = 0.18f + r * 0.26f
+            mb.addTaperedSpike(-0.70f, ry, 0.64f, 0.70f, ry + 0.05f, 0.70f, 0.068f, 0.068f, 4)
         }
-        mb.addTumorNode(-0.46f, 1.02f, -0.45f, 0.36f)
-        mb.addTumorNode(0.42f, 0.72f, -0.52f, 0.32f)
+        mb.addTumorNode(-0.48f, 1.04f, -0.45f, 0.38f)
+        mb.addTumorNode(0.44f, 0.74f, -0.52f, 0.34f)
         for (side in -1..1 step 2) {
-            mb.addTaperedSpike(side * 0.80f, 0.85f, 0f, side * 1.62f, 2.08f, -0.22f, 0.36f, 0.045f, 4)
-            mb.addTaperedSpike(side * 0.46f, 0.96f, -0.46f, side * 0.72f, 2.34f, -0.82f, 0.17f, 0.04f, 4)
-            mb.addBox(side * 1.14f, 0.10f, 0.44f, 0.48f, 0.98f, 0.60f)
-            mb.addTaperedSpike(side * 1.14f, -0.26f, 0.56f, side * 1.18f, -0.94f, 0.94f, 0.21f, 0.03f, 4)
-            mb.addMeatHook(side * 1.42f, 1.18f, 0.16f, scale = 1.15f, angleY = side * 0.4f)
+            // Massive bolted shoulder pauldron blocks + towering horn spikes
+            mb.addBox(side * 1.08f, 1.08f, 0.02f, 0.68f, 0.52f, 0.84f)
+            mb.addTaperedSpike(side * 0.86f, 0.96f, 0f, side * 1.76f, 2.24f, -0.24f, 0.38f, 0.045f, 4)
+            mb.addTaperedSpike(side * 0.48f, 0.98f, -0.46f, side * 0.76f, 2.40f, -0.84f, 0.18f, 0.04f, 4)
+            // Heavy armored battering gauntlets + forearm cleaver spikes
+            mb.addBox(side * 1.24f, 0.08f, 0.52f, 0.54f, 1.04f, 0.66f)
+            mb.addTaperedSpike(side * 1.24f, -0.28f, 0.62f, side * 1.28f, -1.04f, 1.08f, 0.23f, 0.03f, 4)
+            mb.addMeatHook(side * 1.48f, 1.22f, 0.18f, scale = 1.18f, angleY = side * 0.4f)
             mb.addBentTentacle(side * 0.62f, -0.08f, -0.35f, side * 1.18f, -0.48f, -0.68f, side * 0.92f, -1.04f, -0.92f, 0.13f, 0.075f, 0.018f)
         }
         return mb.build()
@@ -1270,23 +1284,25 @@ object ProceduralMeshes {
 
     fun enemySeraph(): MeshBuffer {
         val mb = MeshBuilder()
-        // Flayed iron seraph with scarred iron-maiden mask, 4 torn rib-wings & hanging hooks
+        // Flayed iron seraph with scarred iron-maiden mask, 6 sweeping rib-blade wings & hanging hooks
         mb.addLathe(
-            floatArrayOf(0.04f, 0.38f, 0.54f, 0.36f, 0.24f, 0.04f),
-            floatArrayOf(1.50f, 1.12f, 0.58f, -0.12f, -0.95f, -1.55f),
+            floatArrayOf(0.04f, 0.42f, 0.58f, 0.38f, 0.26f, 0.04f),
+            floatArrayOf(1.56f, 1.14f, 0.58f, -0.12f, -0.95f, -1.58f),
             8
         )
         for (side in -1..1 step 2) {
-            mb.addTaperedSpike(side * 0.36f, 0.65f, -0.05f, side * 2.02f, 1.58f, -0.35f, 0.24f, 0.03f, 4)
-            mb.addTaperedSpike(side * 0.32f, 0.22f, -0.05f, side * 1.68f, -0.50f, -0.28f, 0.19f, 0.03f, 4)
-            mb.addMeatHook(side * 1.18f, 0.92f, -0.22f, scale = 0.88f, angleY = side * 0.4f)
+            // Sweeping 3-tier feathered rib wings extending wide for flapping shader animation
+            mb.addTaperedSpike(side * 0.36f, 0.72f, -0.05f, side * 2.38f, 1.82f, -0.42f, 0.24f, 0.03f, 4)
+            mb.addTaperedSpike(side * 0.36f, 0.48f, -0.05f, side * 2.15f, 0.68f, -0.38f, 0.20f, 0.025f, 4)
+            mb.addTaperedSpike(side * 0.32f, 0.18f, -0.05f, side * 1.76f, -0.58f, -0.30f, 0.18f, 0.025f, 4)
+            mb.addMeatHook(side * 1.24f, 0.98f, -0.24f, scale = 0.90f, angleY = side * 0.4f)
             mb.addBentTentacle(side * 0.22f, -0.45f, 0f, side * 0.68f, -1.05f, -0.22f, side * 0.42f, -1.78f, 0.18f, 0.09f, 0.045f, 0.012f)
         }
         val segs = 12
         for (i in 0 until segs) {
             val a0 = (i.toFloat() / segs) * (PI * 2.0).toFloat()
             val a1 = ((i + 1).toFloat() / segs) * (PI * 2.0).toFloat()
-            mb.addTaperedSpike(cos(a0) * 0.68f, 1.72f, sin(a0) * 0.68f, cos(a1) * 0.68f, 1.72f, sin(a1) * 0.68f, 0.065f, 0.065f, 4)
+            mb.addTaperedSpike(cos(a0) * 0.74f, 1.76f, sin(a0) * 0.74f, cos(a1) * 0.74f, 1.76f, sin(a1) * 0.74f, 0.07f, 0.07f, 4)
         }
         return mb.build()
     }
@@ -1372,27 +1388,32 @@ object ProceduralMeshes {
 
     fun miniBossInquisitor(): MeshBuffer {
         val mb = MeshBuilder()
-        // Tall gaunt Void Inquisitor in barred torture cage with hanging hooks & swarming hem tendrils
+        // Tall gaunt Void Inquisitor in barred torture cage with horned iron mitre, twin censers & void crozier
         mb.addLathe(
-            floatArrayOf(1.04f, 0.88f, 0.66f, 0.78f, 0.56f, 0.46f, 0.06f),
-            floatArrayOf(-1.85f, -1.0f, -0.1f, 0.65f, 1.28f, 1.92f, 2.72f),
+            floatArrayOf(1.06f, 0.90f, 0.68f, 0.82f, 0.58f, 0.48f, 0.06f),
+            floatArrayOf(-1.85f, -1.0f, -0.1f, 0.68f, 1.32f, 1.98f, 2.86f),
             10
         )
+        // Crowned inquisitor spikes & spinal cage collar
         for (i in -1..1) {
-            mb.addTaperedSpike(i * 0.24f, 1.78f, 0f, i * 0.54f, 3.04f, -0.14f, 0.15f, 0.02f, 4)
+            mb.addTaperedSpike(i * 0.26f, 1.82f, 0f, i * 0.62f, 3.24f, -0.16f, 0.16f, 0.02f, 4)
         }
         for (side in -1..1 step 2) {
-            mb.addTaperedSpike(side * 0.68f, 0.72f, 0f, side * 1.62f, 1.78f, -0.22f, 0.25f, 0.03f, 4)
-            mb.addMeatHook(side * 1.15f, 1.22f, -0.12f, scale = 1.12f, angleY = side * 0.5f)
+            mb.addBox(side * 0.82f, 0.86f, 0f, 0.50f, 0.42f, 0.60f)
+            mb.addTaperedSpike(side * 0.72f, 0.76f, 0f, side * 1.78f, 1.94f, -0.24f, 0.26f, 0.03f, 4)
+            mb.addMeatHook(side * 1.24f, 1.26f, -0.12f, scale = 1.15f, angleY = side * 0.5f)
             mb.addBentTentacle(side * 0.62f, -0.68f, 0.15f, side * 1.18f, -1.32f, 0.52f, side * 0.84f, -1.96f, 0.86f, 0.13f, 0.075f, 0.018f)
         }
-        mb.addTaperedSpike(0.88f, -0.9f, 0.25f, 0.96f, 2.42f, 0.45f, 0.105f, 0.06f, 6)
-        mb.addLathe(floatArrayOf(0.03f, 0.36f, 0.03f), floatArrayOf(2.88f, 2.48f, 2.06f), 6, cx = 0.96f, cy = 0f, cz = 0.45f)
+        // Left-hand chained torture censer + right-hand void crozier
+        mb.addTaperedSpike(-0.88f, 0.45f, 0.25f, -1.08f, -0.35f, 0.78f, 0.06f, 0.04f, 4)
+        mb.addLathe(floatArrayOf(0.03f, 0.30f, 0.03f), floatArrayOf(-0.18f, -0.50f, -0.82f), 6, cx = -1.08f, cy = 0f, cz = 0.78f)
+        mb.addTaperedSpike(0.92f, -0.9f, 0.25f, 1.02f, 2.52f, 0.48f, 0.11f, 0.06f, 6)
+        mb.addLathe(floatArrayOf(0.03f, 0.38f, 0.03f), floatArrayOf(2.96f, 2.54f, 2.12f), 6, cx = 1.02f, cy = 0f, cz = 0.48f)
         val segs = 16
         for (i in 0 until segs) {
             val a0 = (i.toFloat() / segs) * (PI * 2.0).toFloat()
             val a1 = ((i + 1).toFloat() / segs) * (PI * 2.0).toFloat()
-            mb.addTaperedSpike(cos(a0) * 1.18f, 1.95f + sin(a0) * 1.18f, -0.45f, cos(a1) * 1.18f, 1.95f + sin(a1) * 1.18f, -0.45f, 0.065f, 0.065f, 4)
+            mb.addTaperedSpike(cos(a0) * 1.28f, 1.98f + sin(a0) * 1.28f, -0.45f, cos(a1) * 1.28f, 1.98f + sin(a1) * 1.28f, -0.45f, 0.07f, 0.07f, 4)
         }
         return mb.build()
     }
@@ -1621,21 +1642,26 @@ object ProceduralMeshes {
 
     fun enemyIronPhalanx(): MeshBuffer {
         val mb = MeshBuilder()
-        // Wide armored bastion bruiser carrying a massive riveted iron tower shield on +Z
-        mb.addBox(0f, 0.30f, -0.15f, 1.55f, 1.85f, 1.05f)
+        // Wide armored bastion bruiser carrying a riveted iron tower shield on +Z and towering halberd crest
+        mb.addBox(0f, 0.32f, -0.15f, 1.62f, 1.88f, 1.08f)
+        mb.addBox(-0.46f, -0.82f, -0.08f, 0.48f, 0.95f, 0.56f)
+        mb.addBox(0.46f, -0.82f, -0.22f, 0.48f, 0.95f, 0.56f)
         mb.addLathe(
-            floatArrayOf(0.06f, 0.52f, 0.58f, 0.42f, 0.18f),
-            floatArrayOf(1.92f, 1.56f, 1.24f, 0.98f, 0.88f),
+            floatArrayOf(0.06f, 0.54f, 0.60f, 0.44f, 0.18f),
+            floatArrayOf(1.96f, 1.58f, 1.26f, 0.98f, 0.88f),
             8, cx = 0f, cy = 0f, cz = -0.10f
         )
-        // Massive frontal tower shield slab with iron spikes
-        mb.addBox(0f, 0.42f, 0.78f, 2.18f, 2.45f, 0.28f)
-        mb.addBox(0f, 0.42f, 0.94f, 0.32f, 2.20f, 0.16f)
-        mb.addBox(0f, 0.42f, 0.94f, 1.92f, 0.30f, 0.16f)
+        // Massive frontal tower shield slab with iron spikes & top battlements
+        mb.addBox(0f, 0.42f, 0.80f, 2.24f, 2.52f, 0.28f)
+        mb.addBox(0f, 0.42f, 0.96f, 0.34f, 2.26f, 0.16f)
+        mb.addBox(0f, 0.42f, 0.96f, 1.98f, 0.32f, 0.16f)
+        // Right-shoulder towering executioner halberd crest
+        mb.addTaperedSpike(0.98f, -0.45f, 0.15f, 1.06f, 2.55f, 0.42f, 0.08f, 0.045f, 5)
+        mb.addTaperedSpike(1.04f, 1.75f, 0.36f, 1.54f, 2.15f, 0.86f, 0.22f, 0.02f, 4)
         for (sx in -1..1 step 2) {
-            mb.addTaperedSpike(sx * 0.78f, 1.45f, 0.84f, sx * 0.96f, 1.95f, 1.15f, 0.14f, 0.02f, 4)
-            mb.addTaperedSpike(sx * 0.82f, 0.25f, 0.92f, sx * 0.94f, 0.25f, 1.38f, 0.12f, 0.02f, 4)
-            mb.addTaperedSpike(sx * 0.92f, 0.92f, -0.18f, sx * 1.42f, 1.72f, -0.32f, 0.22f, 0.03f, 4)
+            mb.addTaperedSpike(sx * 0.80f, 1.48f, 0.86f, sx * 1.02f, 2.04f, 1.22f, 0.14f, 0.02f, 4)
+            mb.addTaperedSpike(sx * 0.84f, 0.25f, 0.94f, sx * 0.98f, 0.25f, 1.44f, 0.12f, 0.02f, 4)
+            mb.addTaperedSpike(sx * 0.94f, 0.94f, -0.18f, sx * 1.48f, 1.78f, -0.34f, 0.22f, 0.03f, 4)
         }
         return mb.build()
     }
@@ -1665,22 +1691,25 @@ object ProceduralMeshes {
 
     fun miniBossExecutioner(): MeshBuffer {
         val mb = MeshBuilder()
-        // Towering twin-scythe cathedral executioner with iron cage crown & colossal crescent blades
+        // Towering twin-scythe cathedral executioner with iron cage crown, striding greaves & colossal crescent blades
         mb.addLathe(
-            floatArrayOf(1.18f, 0.96f, 0.74f, 0.92f, 0.56f, 0.44f, 0.08f),
-            floatArrayOf(-1.75f, -0.85f, 0.05f, 0.85f, 1.52f, 2.08f, 2.55f),
+            floatArrayOf(1.22f, 0.98f, 0.76f, 0.98f, 0.60f, 0.46f, 0.08f),
+            floatArrayOf(-1.75f, -0.85f, 0.05f, 0.88f, 1.56f, 2.14f, 2.66f),
             10
         )
+        mb.addBox(-0.56f, -1.05f, 0.10f, 0.52f, 1.10f, 0.60f)
+        mb.addBox(0.56f, -1.05f, -0.10f, 0.52f, 1.10f, 0.60f)
         mb.addTumorNode(0.55f, 0.92f, -0.48f, 0.36f)
+        mb.addTaperedSpike(0f, 2.18f, 0.08f, 0f, 3.12f, -0.10f, 0.18f, 0.02f, 4)
         for (side in -1..1 step 2) {
             // Massive shoulder pauldrons & iron cage horns
-            mb.addBox(side * 0.98f, 1.12f, 0f, 0.66f, 0.52f, 0.76f)
-            mb.addTaperedSpike(side * 0.98f, 1.32f, 0f, side * 1.48f, 2.25f, -0.25f, 0.22f, 0.025f, 4)
+            mb.addBox(side * 1.06f, 1.16f, 0f, 0.72f, 0.56f, 0.82f)
+            mb.addTaperedSpike(side * 1.02f, 1.38f, 0f, side * 1.62f, 2.38f, -0.26f, 0.24f, 0.025f, 4)
             // Twin sweeping executioner scythe arms reaching forward
-            mb.addTaperedSpike(side * 1.05f, 0.72f, 0.15f, side * 1.45f, 0.42f, 1.25f, 0.14f, 0.08f, 5)
-            mb.addTaperedSpike(side * 1.45f, 0.42f, 1.25f, side * 0.45f, 0.12f, 2.15f, 0.16f, 0.015f, 4)
-            mb.addTaperedSpike(side * 1.45f, 0.42f, 1.25f, side * 1.85f, -0.55f, 0.85f, 0.14f, 0.015f, 4)
-            mb.addMeatHook(side * 0.84f, -0.35f, -0.22f, scale = 1.18f, angleY = side * 0.55f)
+            mb.addTaperedSpike(side * 1.10f, 0.74f, 0.15f, side * 1.54f, 0.44f, 1.32f, 0.15f, 0.085f, 5)
+            mb.addTaperedSpike(side * 1.54f, 0.44f, 1.32f, side * 0.42f, 0.12f, 2.28f, 0.17f, 0.015f, 4)
+            mb.addTaperedSpike(side * 1.54f, 0.44f, 1.32f, side * 1.98f, -0.62f, 0.90f, 0.15f, 0.015f, 4)
+            mb.addMeatHook(side * 0.88f, -0.35f, -0.22f, scale = 1.22f, angleY = side * 0.55f)
         }
         return mb.build()
     }

@@ -62,8 +62,10 @@ import com.example.ember.model.Artifact
 import com.example.ember.model.CampaignStage
 import com.example.ember.model.ChoiceKind
 import com.example.ember.model.DifficultyTier
+import com.example.ember.model.GameModeType
 import com.example.ember.model.HudSnapshot
 import com.example.ember.model.PlayerClass
+import com.example.ember.model.RunModifier
 import com.example.ember.model.RunResult
 import com.example.ember.model.SynergyDef
 import com.example.ember.model.UpgradeOption
@@ -103,6 +105,10 @@ fun MainMenuOverlay(
     onSelectDifficulty: (DifficultyTier) -> Unit = {},
     onSelectStage: (CampaignStage) -> Unit = {},
     onToggleEndless: (Boolean) -> Unit = {},
+    onSelectModeType: (GameModeType) -> Unit = { mode ->
+        onToggleEndless(mode == GameModeType.ENDLESS)
+    },
+    onToggleRunModifier: (RunModifier) -> Unit = {},
     onPlay: () -> Unit,
     onPlayIntro: () -> Unit,
     onOpenCodex: () -> Unit,
@@ -279,13 +285,31 @@ fun MainMenuOverlay(
 
                     GothicDivider(color = EmberGold)
 
-                    // Compact Campaign Stage / Endless Selector Card
+                    // Compact Game Mode / Stage / Mutator Selector Card
+                    val activeMode = settings.effectiveModeType()
                     val earnedStars = profile.starsForStage(activeStage)
+                    val mutatorBonusPct = if (activeMode == GameModeType.DAILY_GAUNTLET) 40
+                    else RunModifier.totalShardBonusPct(settings.activeRunModifiers)
+                    val modeBorder = Color(activeMode.accentHex)
+                    val modeHeading = when (activeMode) {
+                        GameModeType.CAMPAIGN -> "AKT ${activeStage.actNumber} · ${activeStage.codeLabel} ${activeStage.title.uppercase()}"
+                        GameModeType.ENDLESS -> "TRYB NIESKOŃCZONY · OTCHŁAŃ"
+                        GameModeType.DAILY_GAUNTLET -> "PRÓBA DNIA · WYZWANIE"
+                        GameModeType.BOSS_RUSH -> "SĄD BOSSÓW · 6 ARCYWROGÓW"
+                        GameModeType.TRAINING_FORGE -> "KUŹNIA PRÓB · POLIGON"
+                    }
+                    val modeSubline = when (activeMode) {
+                        GameModeType.CAMPAIGN -> activeStage.objectiveLabel
+                        GameModeType.ENDLESS -> "Fale bez końca · bossowie i rekord PB"
+                        GameModeType.DAILY_GAUNTLET -> "Dzisiejszy seed i mutatory · +40% ✦"
+                        GameModeType.BOSS_RUSH -> if (profile.bossRushBestSec > 0f) "Rekord: ${formatRunTime(profile.bossRushBestSec)}" else "6 bossów pod rząd bez litości"
+                        GameModeType.TRAINING_FORGE -> "Nieśmiertelność · test broni i talentów"
+                    }
                     Surface(
                         onClick = { showStagePicker = true },
                         color = ObsidianGlass.copy(alpha = 0.90f),
                         shape = RoundedCornerShape(5.dp),
-                        border = BorderStroke(1.2.dp, if (settings.endlessMode) BellAmethystBright.copy(alpha = 0.8f) else EmberGold.copy(alpha = 0.72f)),
+                        border = BorderStroke(1.2.dp, modeBorder.copy(alpha = 0.80f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -298,25 +322,17 @@ fun MainMenuOverlay(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(
-                                    text = if (settings.endlessMode) {
-                                        "TRYB NIESKOŃCZONY · OTCHŁAŃ"
-                                    } else {
-                                        "AKT ${activeStage.actNumber} · ${activeStage.codeLabel} ${activeStage.title.uppercase()}"
-                                    },
+                                    text = modeHeading,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = if (settings.endlessMode) BellAmethystBright else EmberGold,
+                                    color = modeBorder,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (settings.endlessMode) {
-                                        "Fale bez końca · bossowie i rekord PB"
-                                    } else {
-                                        activeStage.objectiveLabel
-                                    },
+                                    text = modeSubline,
                                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 9.sp),
                                     color = BoneText.copy(alpha = 0.78f),
                                     maxLines = 1,
@@ -325,7 +341,13 @@ fun MainMenuOverlay(
                             }
                             Spacer(modifier = Modifier.width(6.dp))
                             Column(horizontalAlignment = Alignment.End) {
-                                if (!settings.endlessMode && earnedStars > 0) {
+                                if (mutatorBonusPct > 0) {
+                                    Text(
+                                        text = "+$mutatorBonusPct% ✦",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                        color = EmberGold
+                                    )
+                                } else if (activeMode == GameModeType.CAMPAIGN && earnedStars > 0) {
                                     Text(
                                         text = "★".repeat(earnedStars) + "☆".repeat((3 - earnedStars).coerceAtLeast(0)),
                                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.5.sp),
@@ -333,9 +355,9 @@ fun MainMenuOverlay(
                                     )
                                 }
                                 Text(
-                                    text = "ZMIEŃ ▾",
+                                    text = "TRYB / MUTATORY ▾",
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 8.5.sp,
+                                        fontSize = 8.2.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = ShieldCyan
@@ -749,10 +771,13 @@ fun MainMenuOverlay(
                     onSelectStage(stage)
                     showStagePicker = false
                 },
-                onToggleEndless = { enabled ->
-                    onToggleEndless(enabled)
-                    showStagePicker = false
+                onSelectModeType = { mode ->
+                    onSelectModeType(mode)
+                    if (mode != GameModeType.CAMPAIGN) {
+                        showStagePicker = false
+                    }
                 },
+                onToggleRunModifier = onToggleRunModifier,
                 onClose = { showStagePicker = false }
             )
         }
@@ -767,7 +792,8 @@ fun MainMenuOverlay(
 private fun StageSelectorOverlay(
     profile: UserProfile,
     onSelectStage: (CampaignStage) -> Unit,
-    onToggleEndless: (Boolean) -> Unit,
+    onSelectModeType: (GameModeType) -> Unit,
+    onToggleRunModifier: (RunModifier) -> Unit,
     onClose: () -> Unit
 ) {
     val settings = profile.settings
@@ -820,41 +846,6 @@ private fun StageSelectorOverlay(
                     }
                 }
 
-                // Endless mode toggle card
-                Surface(
-                    onClick = { onToggleEndless(!settings.endlessMode) },
-                    color = if (settings.endlessMode) BellAmethyst.copy(alpha = 0.28f) else ObsidianGlass,
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.2.dp, if (settings.endlessMode) BellAmethystBright else AshBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("toggle_endless_mode")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "TRYB NIESKOŃCZONY (SURVIVAL)",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (settings.endlessMode) BellAmethystBright else BoneText
-                            )
-                            Text(
-                                text = "Nieskończone fale bez limitu celu — idealne do bicia rekordu czasu i farmy Odłamków.",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.sp),
-                                color = AshText
-                            )
-                        }
-                        BadgeChip(
-                            text = if (settings.endlessMode) "AKTYWNY" else "WŁĄCZ",
-                            accent = if (settings.endlessMode) BellAmethystBright else AshText
-                        )
-                    }
-                }
-
                 GothicDivider(color = EmberGold)
 
                 Column(
@@ -863,6 +854,12 @@ private fun StageSelectorOverlay(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    ModeAndMutatorSection(
+                        profile = profile,
+                        onSelectModeType = onSelectModeType,
+                        onToggleRunModifier = onToggleRunModifier
+                    )
+                    GothicDivider(color = EmberCopper)
                     acts.forEach { actNum ->
                         val actStages = CampaignStage.entries.filter { it.actNumber == actNum }
                         val actTitle = actStages.firstOrNull()?.actTitle ?: "Akt $actNum"
@@ -2079,13 +2076,22 @@ fun ResultCardOverlay(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    BadgeChip(result.gameModeType.title.uppercase(), Color(result.gameModeType.accentHex))
                     BadgeChip(deltaText, if (result.isNewPb) EmberGold else AshText)
                     BadgeChip("+${result.ashShardsEarned} ✦ POPIOŁU", BellAmethystBright)
+                    if (result.dailyScore > 0) {
+                        BadgeChip("WYNIK DNIA: ${result.dailyScore}", ShieldCyan)
+                    }
                     if (result.difficultyTitle.isNotBlank()) {
                         BadgeChip(result.difficultyTitle.uppercase(), EmberCopper)
                     }
                     if (result.contractsCompleted > 0) {
                         BadgeChip("KONTRAKTY: ${result.contractsCompleted}", ShieldCyan)
+                    }
+                    result.activeModifiers.take(3).forEach { modName ->
+                        RunModifier.entries.firstOrNull { it.name == modName }?.let { mod ->
+                            BadgeChip(mod.title.uppercase(), Color(mod.colorHex))
+                        }
                     }
                 }
 

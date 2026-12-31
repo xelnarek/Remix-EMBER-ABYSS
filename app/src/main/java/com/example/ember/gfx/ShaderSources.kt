@@ -502,6 +502,10 @@ uniform mat4 uViewProj;
 uniform float uTime;
 uniform float uPulsePhase;
 uniform float uTelegraph;
+uniform float uMovePhase;
+uniform float uMoveSpeedNorm;
+uniform float uAttackRecoil;
+uniform int uEnemyArchetype;
 
 out vec3 vWorldPos;
 out vec3 vLocalPos;
@@ -513,20 +517,64 @@ void main() {
     float charge = 1.0 + uTelegraph * 0.12;
     vec3 p = aPos * breathe * charge;
 
-    // Multi-frequency writhing on tentacles, hooks & outer extremities while keeping core grounded
+    float moveAmp = clamp(uMoveSpeedNorm, 0.0, 1.5);
+    float upperMask = smoothstep(-0.35, 0.95, aPos.y);
+    float lowerMask = smoothstep(0.25, -0.95, aPos.y);
     float radialExt = smoothstep(0.35, 1.30, length(aPos.xz));
     float lowerTendril = smoothstep(0.22, -1.15, aPos.y);
     float extMask = clamp(radialExt * 0.65 + lowerTendril * 0.92, 0.0, 1.0);
+
+    // Multi-frequency writhing on tentacles, hooks & outer extremities while keeping core grounded
     float writheA = sin(uTime * 4.8 + uPulsePhase + aPos.y * 3.8 + aPos.x * 4.4);
     float writheB = cos(uTime * 5.6 + uPulsePhase * 1.3 + aPos.z * 4.2 - aPos.y * 3.1);
-    p.x += writheA * 0.095 * extMask * (1.0 + uTelegraph * 0.9);
-    p.z += writheB * 0.095 * extMask * (1.0 + uTelegraph * 0.9);
+    p.x += writheA * 0.095 * extMask * (1.0 + uTelegraph * 0.8 + moveAmp * 0.45);
+    p.z += writheB * 0.095 * extMask * (1.0 + uTelegraph * 0.8 + moveAmp * 0.45);
 
-    // Jerky Darkest Dungeon horror twitch spasms + aggressive forward hunch on telegraph
+    // Jerky Darkest Dungeon horror twitch spasms
     float twitchBurst = pow(max(sin(uTime * 7.8 + uPulsePhase * 2.3), 0.0), 6.0);
     p.x += twitchBurst * sin(uTime * 34.0 + aPos.y * 5.0) * 0.045 * (0.35 + extMask);
-    p.z += uTelegraph * 0.24 * smoothstep(-0.35, 0.95, aPos.y);
-    p.y -= uTelegraph * 0.08 * abs(aPos.x);
+
+    // Archetype procedural locomotion kinematics
+    if (uEnemyArchetype == 1) {
+        // Arachnids & crawlers (Spider, Cinder Mite, Matriarch): alternating multi-leg gait
+        float legMask = smoothstep(0.42, 1.18, length(aPos.xz)) * smoothstep(0.65, -0.25, aPos.y);
+        float sideSign = step(0.0, aPos.x) * 3.14159;
+        float zPhase = aPos.z * 2.4;
+        float stride = sin(uMovePhase * 1.35 + sideSign + zPhase);
+        float lift = max(0.0, cos(uMovePhase * 1.35 + sideSign + zPhase));
+        p.y += lift * 0.28 * legMask * moveAmp;
+        p.z += stride * 0.26 * legMask * moveAmp;
+        p.y += abs(sin(uMovePhase * 1.35)) * 0.06 * moveAmp * (1.0 - legMask * 0.5);
+    } else if (uEnemyArchetype == 2) {
+        // Bipedal marchers & armored bruisers (Cultist, Juggernaut, Phalanx, Inquisitor, Executioner)
+        float legSide = step(0.0, aPos.x) * 3.14159;
+        float march = sin(uMovePhase + legSide);
+        p.z += march * 0.26 * lowerMask * moveAmp;
+        p.y += max(0.0, -march) * 0.14 * lowerMask * moveAmp;
+        // Counter-swing arms / weapons & heavy footstep torso cadence
+        float armMask = smoothstep(0.48, 1.05, abs(aPos.x)) * smoothstep(-0.25, 0.85, aPos.y);
+        p.z -= march * 0.20 * armMask * moveAmp;
+        p.y += abs(sin(uMovePhase)) * 0.085 * moveAmp;
+    } else if (uEnemyArchetype == 3) {
+        // Winged horrors (Seraph, Herald): broad sweeping wing-beats + aerial surge
+        float wingMask = smoothstep(0.55, 1.75, abs(aPos.x)) * smoothstep(-0.45, 0.35, aPos.y);
+        float flap = sin(uTime * 5.2 + uPulsePhase + moveAmp * 1.4);
+        p.y += flap * 0.38 * wingMask * (0.65 + moveAmp * 0.5);
+        p.z -= cos(uTime * 5.2 + uPulsePhase) * 0.16 * wingMask;
+        p.y += sin(uTime * 3.2 + uPulsePhase) * 0.10 * (1.0 - wingMask);
+    } else {
+        // Hovering / tentacled casters (Squid, Oracle, Wraith, Leech, Sentinel, Sapper, Mortar, Riftweaver, Harpooner, Gatekeeper, Archon, Plague Censer)
+        float hover = sin(uTime * 3.4 + uPulsePhase) * 0.09;
+        p.y += hover;
+        p.z -= lowerTendril * moveAmp * 0.24;
+    }
+
+    // Telegraph wind-up coil back -> Strike lunge recoil along +Z
+    p.z -= uTelegraph * 0.20 * upperMask;
+    p.y += uTelegraph * 0.13 * upperMask;
+    p.z += uAttackRecoil * 0.52 * upperMask;
+    p.y -= uAttackRecoil * 0.15 * upperMask;
+    p.y -= uTelegraph * 0.06 * abs(aPos.x);
 
     vec4 wp = uModel * vec4(p, 1.0);
     vWorldPos = wp.xyz;

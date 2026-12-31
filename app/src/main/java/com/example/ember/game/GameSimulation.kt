@@ -7,20 +7,26 @@ import com.example.ember.model.ArenaType
 import com.example.ember.model.Artifact
 import com.example.ember.model.BloodSplatterHud
 import com.example.ember.model.BossIntroSpec
+import com.example.ember.model.BossRushCatalog
 import com.example.ember.model.CampaignStage
 import com.example.ember.model.ChoiceKind
+import com.example.ember.model.ClassTalent
+import com.example.ember.model.DailyChallengeConfig
+import com.example.ember.model.DailyChallengeGenerator
 import com.example.ember.model.DamageNumberHud
 import com.example.ember.model.EliteAffix
 import com.example.ember.model.EnemyKind
 import com.example.ember.model.EnemyMarkerHud
 import com.example.ember.model.ForgedRune
 import com.example.ember.model.GameMode
+import com.example.ember.model.GameModeType
 import com.example.ember.model.GameSettings
 import com.example.ember.model.HudSnapshot
 import com.example.ember.model.MetaUpgrade
 import com.example.ember.model.PlayerClass
 import com.example.ember.model.PsycheResolve
 import com.example.ember.model.RadarBlipHud
+import com.example.ember.model.RunModifier
 import com.example.ember.model.RunResult
 import com.example.ember.model.StageObjectiveType
 import com.example.ember.model.StatusFlags
@@ -94,9 +100,12 @@ class GameSimulation(
     @Volatile var metaRanks: Map<String, Int> = emptyMap()
     @Volatile var bestiaryKills: Map<String, Int> = emptyMap()
     @Volatile var forgedRunes: Set<String> = emptySet()
+    @Volatile var equippedClassTalents: Map<String, Set<String>> = emptyMap()
 
     private fun bestiaryTier(k: EnemyKind): Int = k.bestiaryTierFor(bestiaryKills[k.name] ?: 0)
     private fun hasForgedRune(rune: ForgedRune): Boolean = rune.name in forgedRunes
+    private fun hasTalent(t: ClassTalent): Boolean =
+        t.name in (equippedClassTalents[settings.selectedClass.name].orEmpty())
     private val runKillsByKind = IntArray(EnemyKind.entries.size)
 
     // Player state
@@ -177,6 +186,16 @@ class GameSimulation(
     private var dashUsedInRun: Boolean = false
     private var bellUsedInRun: Boolean = false
     private var altUsedInRun: Boolean = false
+    var activeModeType: GameModeType = GameModeType.CAMPAIGN
+        private set
+    private var activeModifiers: Set<RunModifier> = emptySet()
+    var bossRushIndex: Int = 0
+        private set
+    private var bossRushNextTimer: Float = 0f
+    private var dailyConfig: DailyChallengeConfig? = null
+    private var reaperUltShieldCd: Float = 0f
+    private var lancerDashFrenzyTimer: Float = 0f
+    private var wardenAegisActive: Boolean = false
 
     // Dynamic camera & weapon feel
     var fovDeg = 76f
@@ -469,6 +488,8 @@ class GameSimulation(
     val ePulsePhase = FloatArray(MAX_ENEMIES)
     val eBossPhase = IntArray(MAX_ENEMIES)
     val eDeathTiltDir = FloatArray(MAX_ENEMIES)
+    val eMovePhase = FloatArray(MAX_ENEMIES)
+    val eAttackRecoil = FloatArray(MAX_ENEMIES)
     var activeEnemyCount = 0
 
     // Projectiles pool
@@ -634,7 +655,8 @@ class GameSimulation(
         val pc = settings.selectedClass
         val wep = settings.effectiveWeapon()
         activeStage = settings.effectiveStage()
-        stageEndless = settings.endlessMode
+        activeModeType = settings.effectiveModeType()
+        stageEndless = activeModeType == GameModeType.ENDLESS || settings.endlessMode
         stageCleared = false
         stageStarsEarned = 0
         stageRewardShards = 0
@@ -647,6 +669,20 @@ class GameSimulation(
         dashUsedInRun = false
         bellUsedInRun = false
         altUsedInRun = false
+        bossRushIndex = 0
+        bossRushNextTimer = 0f
+        reaperUltShieldCd = 0f
+        lancerDashFrenzyTimer = 0f
+        wardenAegisActive = false
+
+        if (activeModeType == GameModeType.DAILY_GAUNTLET) {
+            val cfg = DailyChallengeGenerator.forEpochDay(DailyChallengeGenerator.currentEpochDay())
+            dailyConfig = cfg
+            activeModifiers = (cfg.modifiers + RunModifier.parseSet(settings.activeRunModifiers)).toSet()
+        } else {
+            dailyConfig = null
+            activeModifiers = RunModifier.parseSet(settings.activeRunModifiers).toSet()
+        }
 
         resetPools()
         px = 0f; pz = 18.5f
@@ -654,7 +690,7 @@ class GameSimulation(
         vx = 0f; vy = 0f; vz = 0f
         yaw = 0f; pitch = -0.02f
         grounded = true
-        maxJumps = 2
+        maxJumps = if (hasTalent(ClassTalent.ORACLE_VEIL_STEP)) 3 else 2
         jumpsRemaining = maxJumps
         coyoteTimer = 0f
         jumpBufferTimer = 0f
@@ -662,14 +698,19 @@ class GameSimulation(
         dashTimer = 0f
         dashCooldown = 0f
         val wraithTier = bestiaryTier(EnemyKind.WRAITH)
-        dashCooldownBase = (if (pc == PlayerClass.WANDERER) 0.88f else 1.12f) * (1f - wraithTier * 0.06f)
+        dashCooldownBase = (if (pc == PlayerClass.WANDERER) 0.88f else 1.12f) *
+            (1f - wraithTier * 0.06f) *
+            (if (hasTalent(ClassTalent.WANDERER_PILGRIM_STRIDE)) 0.85f else 1f) *
+            (if (RunModifier.OVERCHARGED_BELL in activeModifiers) 0.70f else 1f)
 
         val shellRank = metaRank(MetaUpgrade.WARD_SHELL)
-        val bonusShield = (if (shellRank >= 3) 1f else 0f) + (if (shellRank >= 5) 1f else 0f)
-        maxShield = pc.maxShield + bonusShield + settings.difficulty.bonusShield
+        val bonusShield = (if (shellRank >= 3) 1f else 0f) + (if (shellRank >= 5) 1f else 0f) +
+            (if (hasTalent(ClassTalent.WARDEN_IRON_STANCE)) 1f else 0f)
+        val glassDelta = if (RunModifier.GLASS_CANNON in activeModifiers) 1f else 0f
+        maxShield = max(1f, pc.maxShield + bonusShield + settings.difficulty.bonusShield - glassDelta)
         shield = maxShield
         invulnTimer = 1.6f
-        ultCharge = (0.20f + metaRank(MetaUpgrade.ECLIPSE_WILL) * 0.12f).coerceAtMost(1f)
+        ultCharge = (if (activeModeType == GameModeType.TRAINING_FORGE) 1f else (0.20f + metaRank(MetaUpgrade.ECLIPSE_WILL) * 0.12f)).coerceAtMost(1f)
         ultActiveTimer = 0f
         bellCharge = 1f
         altFireCharge = 1f
@@ -774,28 +815,50 @@ class GameSimulation(
         lastBossWave = 0
         lastMiniBossWave = 0
         val greedRank = metaRank(MetaUpgrade.GREED_SHARDS)
-        rerollsRemaining = 2 + (if (greedRank >= 3) 1 else 0) + (if (greedRank >= 5) 1 else 0)
+        rerollsRemaining = if (activeModeType == GameModeType.TRAINING_FORGE) 9 else {
+            2 + (if (greedRank >= 3) 1 else 0) + (if (greedRank >= 5) 1 else 0)
+        }
         currentMutator = ArenaMutator.NONE
-        eliteSeed = (System.nanoTime() xor 0x5A5A3C3CL) and 0x7FFFFFFFL
+        eliteSeed = dailyConfig?.seed ?: ((System.nanoTime() xor 0x5A5A3C3CL) and 0x7FFFFFFFL)
+        rngState = (eliteSeed.toULong() shl 1) xor 0x9E3779B97F4A7C15UL
         eliteRngState = (eliteSeed.toULong() shl 17) xor 0x9E3779B97F4A7C15UL
         spawnTimer = 1.05f
 
         val bellBase = if (pc == PlayerClass.CANTOR) 9.8f else 13f
         val cultistBellBonus = bestiaryTier(EnemyKind.CULTIST) * 0.6f
-        bellCooldownSec = max(4.6f, bellBase - metaRank(MetaUpgrade.BELL_ECHO) * 1.1f - cultistBellBonus)
+        bellCooldownSec = max(
+            4.2f,
+            (bellBase - metaRank(MetaUpgrade.BELL_ECHO) * 1.1f - cultistBellBonus) *
+                (if (hasTalent(ClassTalent.CANTOR_BELL_CONVERGENCE)) 0.80f else 1f) *
+                (if (RunModifier.OVERCHARGED_BELL in activeModifiers) 0.70f else 1f)
+        )
         atmosphereArc = 0f
 
         val critRank = metaRank(MetaUpgrade.CRIT_MASTERY)
         val altRank = metaRank(MetaUpgrade.ALCHEMIST_ALT)
-        dmgMult = 1f + metaRank(MetaUpgrade.EMBER_POWER) * 0.06f
+        dmgMult = (1f + metaRank(MetaUpgrade.EMBER_POWER) * 0.06f) *
+            (if (RunModifier.GLASS_CANNON in activeModifiers) 1.35f else 1f) *
+            (if (hasTalent(ClassTalent.WANDERER_EMBER_EDGE)) 1.14f else 1f) *
+            (if (hasTalent(ClassTalent.REAPER_GORE_HARVEST)) 1.18f else 1f) *
+            (if (hasTalent(ClassTalent.CANTOR_RESONANT_HYMN)) 1.16f else 1f) *
+            (if (hasTalent(ClassTalent.PENITENT_BLOOD_FERVOR)) 1.12f else 1f) *
+            (if (hasTalent(ClassTalent.WARDEN_BASTION_CALIBRE)) 1.15f else 1f)
         fireRateMult = 1f + metaRank(MetaUpgrade.RITUAL_HASTE) * 0.05f
-        moveMult = 1f + bestiaryTier(EnemyKind.WRAITH) * 0.05f
-        gemMagnetBonus = metaRank(MetaUpgrade.SOUL_MAGNET) * 2.0f + bestiaryTier(EnemyKind.SENTINEL) * 1.5f
-        pierceCount = if (pc == PlayerClass.LANCER) 2 else 0
-        critChance = (critRank * 0.06f).coerceAtMost(0.45f)
-        critBonusMult = critRank * 0.06f
+        moveMult = (1f + bestiaryTier(EnemyKind.WRAITH) * 0.05f) *
+            (if (hasTalent(ClassTalent.WANDERER_PILGRIM_STRIDE)) 1.12f else 1f) *
+            (if (hasTalent(ClassTalent.REAPER_SCYTHE_GALE)) 1.08f else 1f)
+        gemMagnetBonus = metaRank(MetaUpgrade.SOUL_MAGNET) * 2.0f + bestiaryTier(EnemyKind.SENTINEL) * 1.5f +
+            (if (RunModifier.ASH_GREED in activeModifiers) -2.0f else 0f)
+        pierceCount = (if (pc == PlayerClass.LANCER) 2 else 0) +
+            (if (hasTalent(ClassTalent.LANCER_PIERCING_STAR)) 1 else 0)
+        critChance = (critRank * 0.06f +
+            (if (hasTalent(ClassTalent.WANDERER_EMBER_EDGE)) 0.08f else 0f) +
+            (if (hasTalent(ClassTalent.ORACLE_TWIN_STAR)) 0.12f else 0f)).coerceAtMost(0.75f)
+        critBonusMult = critRank * 0.06f +
+            (if (hasTalent(ClassTalent.LANCER_PIERCING_STAR)) 0.18f else 0f)
         altFireCdMult = (1f - bestiaryTier(EnemyKind.SERAPH) * 0.07f - altRank * 0.07f).coerceAtLeast(0.50f)
-        altFireDmgMult = 1f + altRank * 0.10f
+        altFireDmgMult = (1f + altRank * 0.10f) *
+            (if (hasTalent(ClassTalent.LANCER_SOLAR_SPEAR)) 1.25f else 1f)
         altFireNova = false
         slowOnHit = pc == PlayerClass.CANTOR
         markOnHit = pc == PlayerClass.ORACLE_HUNTER
@@ -930,10 +993,14 @@ class GameSimulation(
 
         seedAmbientAsh()
         spawnArenaUrns(resetAll = true)
-        if (!stageEndless && activeStage.totemCount > 0) {
+        if (activeModeType == GameModeType.CAMPAIGN && activeStage.totemCount > 0) {
             spawnStageTotems(activeStage.totemCount)
         }
-        spawnWaveOpening()
+        if (activeModeType == GameModeType.BOSS_RUSH) {
+            bossRushNextTimer = 0.6f
+        } else {
+            spawnWaveOpening()
+        }
 
         if (instant) {
             mode = GameMode.PLAYING
@@ -942,10 +1009,15 @@ class GameSimulation(
         } else {
             mode = GameMode.FLY_IN
             flyInTimer = 0f
-            val entryLine = when (settings.arena) {
-                ArenaType.OPEN_ABYSS -> "OTCHŁAŃ ROZSTĘPUJE SIĘ"
-                ArenaType.CATHEDRAL -> "KATEDRA DZWONU PRZEBUDZA SIĘ"
-                ArenaType.ECLIPSE_ALTAR -> "ZAĆMIENIE POCHŁANIA OŁTARZ"
+            val entryLine = when (activeModeType) {
+                GameModeType.DAILY_GAUNTLET -> dailyConfig?.dayLabel?.uppercase() ?: "PRÓBA DNIA"
+                GameModeType.BOSS_RUSH -> "SĄD BOSSÓW · 6 PRÓB"
+                GameModeType.TRAINING_FORGE -> "KUŹNIA PRÓB · ARENA TRENINGOWA"
+                else -> when (settings.arena) {
+                    ArenaType.OPEN_ABYSS -> "OTCHŁAŃ ROZSTĘPUJE SIĘ"
+                    ArenaType.CATHEDRAL -> "KATEDRA DZWONU PRZEBUDZA SIĘ"
+                    ArenaType.ECLIPSE_ALTAR -> "ZAĆMIENIE POCHŁANIA OŁTARZ"
+                }
             }
             showSubtitle(entryLine, 2.2f)
             narrate("${pc.displayName} wkracza z bronią: ${wep.title}. Niech rozpocznie się próba.", urgent = true)
@@ -1371,9 +1443,12 @@ class GameSimulation(
         }
 
         runTime += dt
+        if (reaperUltShieldCd > 0f) reaperUltShieldCd = max(0f, reaperUltShieldCd - dt)
+        if (lancerDashFrenzyTimer > 0f) lancerDashFrenzyTimer = max(0f, lancerDashFrenzyTimer - dt)
+
         val waveLen = if (whisperPact) 16f else 18f
         val newWave = 1 + (runTime / waveLen).toInt()
-        if (newWave > wave) {
+        if (newWave > wave && activeModeType != GameModeType.BOSS_RUSH && activeModeType != GameModeType.TRAINING_FORGE) {
             wave = newWave
             if (wave % 2 == 0) {
                 rerollsRemaining = min(4, rerollsRemaining + 1)
@@ -1458,10 +1533,14 @@ class GameSimulation(
         if (frenzyTimer > 0f) frenzyTimer = max(0f, frenzyTimer - dt)
         if (counterWindowTimer > 0f) counterWindowTimer = max(0f, counterWindowTimer - dt)
 
-        bellCharge = min(1f, bellCharge + dt * pylonRate * artCdFactor / bellCooldownSec)
+        val modeCdFactor = if (activeModeType == GameModeType.TRAINING_FORGE) 2.2f else 1f
+        bellCharge = min(1f, bellCharge + dt * pylonRate * artCdFactor * modeCdFactor / bellCooldownSec)
         val altCdSec = max(1.6f, activeWep.altFireCooldown * altFireCdMult)
-        altFireCharge = min(1f, altFireCharge + dt * pylonRate * mutatorCdFactor * (if (synSolarRiposte && counterWindowTimer > 0f) 1.55f else 1f) / altCdSec)
-        val ultRate = (if (whisperPact) 0.036f else 0.022f) * (if (ultSurge) 1.35f else 1f)
+        altFireCharge = min(1f, altFireCharge + dt * pylonRate * mutatorCdFactor * modeCdFactor * (if (synSolarRiposte && counterWindowTimer > 0f) 1.55f else 1f) / altCdSec)
+        val ultRate = (if (whisperPact) 0.036f else 0.022f) *
+            (if (ultSurge) 1.35f else 1f) *
+            (if (hasTalent(ClassTalent.LANCER_SOLAR_SPEAR)) 1.18f else 1f) *
+            modeCdFactor
         ultCharge = min(1f, ultCharge + dt * pylonRate * ultRate)
 
         val fwdX = -sin(yaw)
@@ -1492,7 +1571,10 @@ class GameSimulation(
             dashTimer = 0.19f
             dashCooldown = dashCooldownBase
             dashUsedInRun = true
-            invulnTimer = max(invulnTimer, 0.28f)
+            invulnTimer = max(invulnTimer, if (hasTalent(ClassTalent.LANCER_TEMPEST_LUNGE)) 0.36f else 0.28f)
+            if (hasTalent(ClassTalent.LANCER_TEMPEST_LUNGE)) {
+                lancerDashFrenzyTimer = 2.0f
+            }
             if (wishLen > 0.05f) {
                 dashDirX = wishX / wishLen
                 dashDirZ = wishZ / wishLen
@@ -1562,7 +1644,8 @@ class GameSimulation(
         }
 
         val wasGrounded = grounded
-        val activeGravity = if (currentMutator == ArenaMutator.LOW_GRAVITY) GRAVITY * 0.68f else GRAVITY
+        val activeGravity = (if (currentMutator == ArenaMutator.LOW_GRAVITY) GRAVITY * 0.68f else GRAVITY) *
+            (if (hasTalent(ClassTalent.ORACLE_VEIL_STEP)) 0.88f else 1f)
         vy -= activeGravity * dt
         val prevPx = px
         val prevPz = pz
@@ -1743,13 +1826,24 @@ class GameSimulation(
         }
 
         // Accelerating enemy, relic & Roguelike Shrine spawning
-        spawnTimer -= dt * tempoMultiplier
-        val maxActiveForWave = min(MAX_ENEMIES - 6, 11 + wave * 4)
+        val hasteSpawnFactor = if (RunModifier.HASTE_HORDE in activeModifiers) 1.15f else 1f
+        spawnTimer -= dt * tempoMultiplier * hasteSpawnFactor
+        val maxActiveForWave = when (activeModeType) {
+            GameModeType.TRAINING_FORGE -> 6
+            GameModeType.BOSS_RUSH -> if (activeBossSlot != -1 || activeMiniBossSlot != -1) 3 else 0
+            else -> min(MAX_ENEMIES - 6, 11 + wave * 4)
+        }
         if (spawnTimer <= 0f && activeEnemyCount < maxActiveForWave) {
-            val rate = max(0.36f, 1.72f - wave * 0.13f)
+            val rate = when (activeModeType) {
+                GameModeType.TRAINING_FORGE -> 1.8f
+                GameModeType.BOSS_RUSH -> 4.2f
+                else -> max(0.36f, 1.72f - wave * 0.13f)
+            }
             spawnTimer = rate
             val baseEliteChance = (0.12f + wave * 0.022f).coerceAtMost(0.38f)
-            val eliteChance = if (currentMutator == ArenaMutator.ELITE_SWARM) (baseEliteChance + 0.18f).coerceAtMost(0.55f) else baseEliteChance
+            val swarmBoost = (if (currentMutator == ArenaMutator.ELITE_SWARM) 0.18f else 0f) +
+                (if (RunModifier.IRON_SWARM in activeModifiers) 0.22f else 0f)
+            val eliteChance = (baseEliteChance + swarmBoost).coerceAtMost(0.62f)
             spawnRandomEnemy(forceElite = (randFloat() < eliteChance))
         }
         relicSpawnTimer -= dt * tempoMultiplier
@@ -1826,6 +1920,15 @@ class GameSimulation(
             showSubtitle("IDEALNY ZRYW · RIPOSTA! +${(ultGain * 100f).toInt()}% ULT", 1.6f)
             audio.playPerfectDash()
             triggerRipple(px, pz, 0.18f, 0.85f, 0.92f, 0.95f)
+            if (hasTalent(ClassTalent.PENITENT_FLAGELLANT_DASH)) {
+                adjustSanity(10f)
+                triggerRipple(px, pz, 2.0f, 0.45f, 0.18f, 1.15f)
+                for (i in 0 until MAX_ENEMIES) {
+                    if (eActive[i] && eDissolve[i] <= 0f && hypot(eX[i] - px, eZ[i] - pz) < 7.5f) {
+                        damageEnemy(i, 28f * dmgMult, isCrit = false)
+                    }
+                }
+            }
             if (hasArtifact(Artifact.ECLIPSE_CLOCK)) {
                 for (i in 0 until MAX_ENEMIES) {
                     if (eActive[i] && eDissolve[i] <= 0f && hypot(eX[i] - px, eZ[i] - pz) < 7.5f) {
@@ -1901,7 +2004,8 @@ class GameSimulation(
 
     private fun effectiveDamageMult(): Float {
         val pc = settings.selectedClass
-        val penitentBonus = if (pc == PlayerClass.PENITENT && shield <= 1f) 1.45f else 1f
+        val penitentBase = if (pc == PlayerClass.PENITENT && shield <= 1f) 1.45f else 1f
+        val penitentTalent = if (hasTalent(ClassTalent.PENITENT_BLOOD_FERVOR) && shield <= 1f) 1.20f else 1f
         val chaliceBonus = if (hasArtifact(Artifact.BLOOD_CHALICE) && shield <= 1f) 1.38f else 1f
         val berserkBonus = if (berserkTempo) 1f + (tempoMultiplier - 1f) * 0.40f else 1f
         val mutatorBonus = if (currentMutator == ArenaMutator.BLOOD_FRENZY) 1.25f else 1f
@@ -1914,18 +2018,19 @@ class GameSimulation(
             PsycheResolve.VIRTUOUS_STALWART -> 1.20f
             else -> 1f
         }
-        return dmgMult * penitentBonus * chaliceBonus * berserkBonus * mutatorBonus * leechSwarmBonus * riposteBonus * resolveDmg
+        return dmgMult * penitentBase * penitentTalent * chaliceBonus * berserkBonus * mutatorBonus * leechSwarmBonus * riposteBonus * resolveDmg
     }
 
     private fun fireWeapon() {
         val wep = settings.effectiveWeapon()
         val ultRoF = if (ultActiveTimer > 0f) 1.48f else 1f
         val frenzyRoF = if (frenzyTimer > 0f) 1.45f else 1f
+        val dashLungeRoF = if (lancerDashFrenzyTimer > 0f) 1.22f else 1f
         val pylonRoF = if (pylonBoostActive) 1.28f else 1f
         val emberRoF = 1f + bloodEmber * 0.22f
         val tempoRoF = 1f + (tempoMultiplier - 1f) * 0.25f
         val leechRoF = 1f + bestiaryTier(EnemyKind.LEECH) * 0.04f
-        fireTimer = wep.fireRate / (fireRateMult * ultRoF * frenzyRoF * pylonRoF * emberRoF * tempoRoF * leechRoF)
+        fireTimer = wep.fireRate / (fireRateMult * ultRoF * frenzyRoF * dashLungeRoF * pylonRoF * emberRoF * tempoRoF * leechRoF)
         val fireWeight = when (wep) {
             WeaponDef.BLOOD_MORTAR -> 0.94f
             WeaponDef.ECLIPSE_SCYTHE -> 0.92f
@@ -2020,14 +2125,15 @@ class GameSimulation(
             val dirY = convY + spY
             val dirZ = convZ + rZ * spX
             val len = sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ).coerceAtLeast(0.001f)
+            val projSpeedScale = if (hasTalent(ClassTalent.ORACLE_TWIN_STAR)) 1.18f else 1f
             spawnProjectile(
                 friendly = true,
                 x = muzzleX,
                 y = muzzleY,
                 z = muzzleZ,
-                vx = (dirX / len) * wep.projectileSpeed,
-                vy = (dirY / len) * wep.projectileSpeed,
-                vz = (dirZ / len) * wep.projectileSpeed,
+                vx = (dirX / len) * wep.projectileSpeed * projSpeedScale,
+                vy = (dirY / len) * wep.projectileSpeed * projSpeedScale,
+                vz = (dirZ / len) * wep.projectileSpeed * projSpeedScale,
                 dmg = dmg,
                 pierce = pierceCount + extraPierce,
                 radius = baseRadius,
@@ -2492,6 +2598,9 @@ class GameSimulation(
         if (altEchoPerk) {
             altFireCharge = max(altFireCharge, 0.18f)
         }
+        if (hasTalent(ClassTalent.ORACLE_OMEN_CONDUIT)) {
+            ultCharge = min(1f, ultCharge + 0.12f)
+        }
         advanceContract(kind = 2, amount = 1)
         showSubtitle("ALT: ${wep.altFireName.uppercase()}", 1.35f)
     }
@@ -2500,6 +2609,14 @@ class GameSimulation(
         if (ultCharge < 1f) return
         ultCharge = 0f
         ultActiveTimer = if (ultSurge) 7.3f else 5.8f
+        if (hasTalent(ClassTalent.PENITENT_MARTYR_PYRE)) {
+            shield = min(maxShield, shield + 1f)
+            invulnTimer = max(invulnTimer, 2.5f)
+        }
+        if (hasTalent(ClassTalent.REAPER_BLACK_OFFERING) && reaperUltShieldCd <= 0f) {
+            shield = min(maxShield, shield + 1f)
+            reaperUltShieldCd = 20f
+        }
         val pc = settings.selectedClass
         lastFlashR = ((pc.colorHex shr 16) and 0xFF) / 255f
         lastFlashG = ((pc.colorHex shr 8) and 0xFF) / 255f
@@ -2513,13 +2630,15 @@ class GameSimulation(
         triggerRipple(px, pz, lastFlashR, lastFlashG, lastFlashB, 1.4f)
         spawnDecal(px, pz, 5.6f, 2f)
 
+        val ultRange = if (hasTalent(ClassTalent.REAPER_BLACK_OFFERING)) 21.25f else 17f
+        val ultDmgMult = if (hasTalent(ClassTalent.CANTOR_BELL_CONVERGENCE)) 1.22f else 1f
         for (i in 0 until MAX_ENEMIES) {
             if (!eActive[i] || eDissolve[i] > 0f) continue
             val dx = eX[i] - px
             val dz = eZ[i] - pz
             val d = hypot(dx, dz)
-            if (d < 17f) {
-                damageEnemy(i, 78f * effectiveDamageMult(), isCrit = true)
+            if (d < ultRange) {
+                damageEnemy(i, 78f * effectiveDamageMult() * ultDmgMult, isCrit = true)
                 if (d > 0.01f && eKind[i] != EnemyKind.ARCHON.id) {
                     eVx[i] += (dx / d) * 15f
                     eVz[i] += (dz / d) * 15f
@@ -2544,7 +2663,8 @@ class GameSimulation(
         chromaticAberration = 0.9f
         triggerWeaponImpact(px, camY + 0.6f, pz, 1.08f, 0.85f, 0.42f, 1.85f)
         shakeMag = max(shakeMag, 0.95f)
-        val bellRange = if (settings.selectedClass == PlayerClass.WARDEN) 28f else 21f
+        val bellRange = (if (settings.selectedClass == PlayerClass.WARDEN) 28f else 21f) *
+            (if (hasTalent(ClassTalent.CANTOR_ECHO_WARD)) 1.28f else 1f)
         triggerRipple(0f, 0f, 0.68f, 0.34f, 0.96f, 1.6f)
         spawnDecal(px, pz, 4.4f, 1f)
 
@@ -2603,6 +2723,14 @@ class GameSimulation(
         if (synImmortalBastion && reflected > 0) {
             altFireCharge = min(1f, altFireCharge + 0.50f)
         }
+        if (hasTalent(ClassTalent.WANDERER_VESPERS)) {
+            adjustSanity(15f)
+            ultCharge = min(1f, ultCharge + 0.14f)
+        }
+        if (hasTalent(ClassTalent.WARDEN_CATHEDRAL_AEGIS)) {
+            wardenAegisActive = true
+            dashCooldown = max(0f, dashCooldown - dashCooldownBase * 0.30f)
+        }
         val healAmt = (if (settings.selectedClass == PlayerClass.CANTOR || bellShieldBurst) 1.0f else 0.5f) +
             (if (parryBoost && reflected > 0) 0.5f else 0f)
         shield = min(maxShield, shield + healAmt)
@@ -2647,7 +2775,8 @@ class GameSimulation(
         val angle = randFloat() * (PI.toFloat() * 2f)
         val sx = cos(angle) * 16.5f
         val sz = sin(angle) * 16.5f
-        val hp = kind.baseHp * (1f + (wave - 2).coerceAtLeast(0) * 0.22f) * settings.difficulty.enemyHpMult
+        val modHpScale = if (RunModifier.BLOOD_ECLIPSE in activeModifiers) 1.25f else 1f
+        val hp = kind.baseHp * (1f + (wave - 2).coerceAtLeast(0) * 0.22f) * settings.difficulty.enemyHpMult * modHpScale
 
         eActive[slot] = true
         eKind[slot] = kind.id
@@ -2668,6 +2797,7 @@ class GameSimulation(
         eTelegraph[slot] = 0f
         eStunTimer[slot] = 0f; eSlowTimer[slot] = 0f; eMarkTimer[slot] = 0f
         ePulsePhase[slot] = 0f; eBossPhase[slot] = 1
+        eMovePhase[slot] = 0f; eAttackRecoil[slot] = 0f
         activeMiniBossSlot = slot
 
         val spec = kind.bossIntroSpec()
@@ -2704,7 +2834,8 @@ class GameSimulation(
     internal fun spawnMainBoss(kind: EnemyKind): Int {
         val slot = allocateEnemySlot() ?: 0
         val bossTier = ((wave / 3) - 1).coerceAtLeast(0)
-        val hp = kind.baseHp * (1f + bossTier * 0.55f) * settings.difficulty.enemyHpMult
+        val modHpScale = if (RunModifier.BLOOD_ECLIPSE in activeModifiers) 1.25f else 1f
+        val hp = kind.baseHp * (1f + bossTier * 0.55f) * settings.difficulty.enemyHpMult * modHpScale
         val spawnY = if (kind == EnemyKind.GATEKEEPER) 3.8f else 5.4f
         eActive[slot] = true
         eKind[slot] = kind.id
@@ -2727,6 +2858,8 @@ class GameSimulation(
         eMarkTimer[slot] = 0f
         ePulsePhase[slot] = 0f
         eBossPhase[slot] = 1
+        eMovePhase[slot] = 0f
+        eAttackRecoil[slot] = 0f
         activeBossSlot = slot
 
         val spec = kind.bossIntroSpec()
@@ -2920,7 +3053,8 @@ class GameSimulation(
             sz = sin(away) * 20.5f
         }
 
-        val hpScale = (1f + (wave - 1) * 0.20f) * settings.difficulty.enemyHpMult * when (eliteAffix) {
+        val modHpScale = if (RunModifier.BLOOD_ECLIPSE in activeModifiers) 1.25f else 1f
+        val hpScale = (1f + (wave - 1) * 0.20f) * settings.difficulty.enemyHpMult * modHpScale * when (eliteAffix) {
             EliteAffix.ARMORED -> 2.1f
             EliteAffix.FRENZIED -> 1.5f
             EliteAffix.BLOOD -> 1.85f
@@ -2975,6 +3109,8 @@ class GameSimulation(
         eMarkTimer[slot] = 0f
         ePulsePhase[slot] = randFloat() * 6.28f
         eBossPhase[slot] = 1
+        eMovePhase[slot] = randFloat() * 6.28f
+        eAttackRecoil[slot] = 0f
 
         spawnBurst(sx, eY[slot], sz, 10, 0.9f, 0.35f, 1.2f, 5f)
         if (eliteAffix != EliteAffix.NONE) {
@@ -3017,6 +3153,7 @@ class GameSimulation(
 
             ePulsePhase[i] += dt * 3.1f * tempoMultiplier
             eHitFlash[i] = max(0f, eHitFlash[i] - dt * 6.5f)
+            eAttackRecoil[i] = max(0f, eAttackRecoil[i] - dt * 3.8f)
             if (eShatterCd[i] > 0f) eShatterCd[i] = max(0f, eShatterCd[i] - dt)
             if (eSlowTimer[i] > 0f) {
                 eSlowTimer[i] -= dt
@@ -3079,7 +3216,8 @@ class GameSimulation(
             }
 
             val slowFactor = if (eSlowTimer[i] > 0f) 0.55f else 1f
-            val mutatorSpd = if (currentMutator == ArenaMutator.BLOOD_FRENZY) 1.25f else 1f
+            val mutatorSpd = (if (currentMutator == ArenaMutator.BLOOD_FRENZY) 1.25f else 1f) *
+                (if (RunModifier.HASTE_HORDE in activeModifiers) 1.22f else 1f)
             val waveSpeedRamp = when (wave) {
                 1 -> 0.80f
                 2 -> 0.90f
@@ -3124,6 +3262,7 @@ class GameSimulation(
             eVz[i] += (targetVz - eVz[i]) * min(1f, dt * 4.5f)
             eX[i] += eVx[i] * dt
             eZ[i] += eVz[i] * dt
+            eMovePhase[i] += hypot(eVx[i], eVz[i]) * dt * 2.2f
 
             val eGround = ArenaLayout.groundHeightAt(eX[i], eZ[i])
             when (kind) {
@@ -3176,6 +3315,7 @@ class GameSimulation(
                 }
             } else if (eAttackTimer[i] <= 0f) {
                 eTelegraph[i] = 0f
+                eAttackRecoil[i] = 1.0f
                 when (kind) {
                     EnemyKind.SQUID -> {
                         eAttackTimer[i] = 2.5f + randFloat() * 1.1f
@@ -3937,7 +4077,9 @@ class GameSimulation(
         val juggBonus = if (isEliteTarget || kindObj == EnemyKind.IRON_PHALANX) 1f + bestiaryTier(EnemyKind.JUGGERNAUT) * 0.06f else 1f
         val heraldBonus = if (isMiniBossTarget) 1f + bestiaryTier(EnemyKind.HERALD) * 0.08f + bestiaryTier(EnemyKind.EXECUTIONER) * 0.07f else 1f
         val archonBonus = if (isBossTarget) 1f + bestiaryTier(EnemyKind.ARCHON) * 0.07f + bestiaryTier(EnemyKind.GATEKEEPER) * 0.08f else 1f
-        val titanBonus = if ((isEliteTarget || kindObj == EnemyKind.IRON_PHALANX) && (titanSlayer || shieldBreakerPerk)) 1.28f else 1f
+        val titanBonus = if ((isEliteTarget || kindObj == EnemyKind.IRON_PHALANX) &&
+            (titanSlayer || shieldBreakerPerk || hasTalent(ClassTalent.REAPER_GORE_HARVEST) || hasTalent(ClassTalent.CANTOR_RESONANT_HYMN))
+        ) 1.28f else 1f
         val execMarkBonus = if (isEliteTarget && hasArtifact(Artifact.EXECUTIONER_MARK)) 1.25f else 1f
         val frostBonus = if (synFrostCataclysm && eSlowTimer[idx] > 0f) 1.28f else 1f
         val oracleCritBonus = bestiaryTier(EnemyKind.ORACLE) * 0.05f + bestiaryTier(EnemyKind.EXECUTIONER) * 0.04f + critBonusMult
@@ -3971,7 +4113,7 @@ class GameSimulation(
                 isMiniBossTarget -> 1.15f
                 isCrit || isJudgment -> 4.6f
                 else -> 2.4f
-            }
+            } * (if (hasTalent(ClassTalent.WARDEN_BASTION_CALIBRE)) 1.22f else 1f)
             eVx[idx] += (kdx / kd) * kb
             eVz[idx] += (kdz / kd) * kb
         }
@@ -4047,6 +4189,9 @@ class GameSimulation(
             val wasPierced = (eStatus[idx] and StatusFlags.PIERCED.bit) != 0
             val closeRange = hypot(eX[idx] - px, eZ[idx] - pz) < 7.5f
             kills++
+            if (hasTalent(ClassTalent.REAPER_SCYTHE_GALE)) {
+                dashCooldown = max(0f, dashCooldown - 0.35f)
+            }
             advanceContract(kind = 0, amount = 1)
             vitalityDropCounter++
             val vitReq = if (settings.difficulty == com.example.ember.model.DifficultyTier.ABYSSAL) 22 else 15
@@ -4272,8 +4417,23 @@ class GameSimulation(
 
     private fun hurtPlayer(srcX: Float, srcZ: Float, heavy: Boolean = false) {
         if (invulnTimer > 0f || mode != GameMode.PLAYING) return
+        if (wardenAegisActive) {
+            wardenAegisActive = false
+            invulnTimer = 0.85f
+            parryFlash = 1f
+            triggerRipple(px, pz, 0.25f, 1.85f, 2.2f, 1.25f)
+            audio.playParry()
+            showSubtitle("EGIDA KATEDRY POCHŁONĘŁA CIOS!", 1.4f)
+            return
+        }
         shield -= 1f
         damageTakenThisStage++
+        if (activeModeType == GameModeType.TRAINING_FORGE && shield <= 0f) {
+            shield = maxShield
+            invulnTimer = 1.0f
+            showSubtitle("KUŹNIA PRÓB: TARCZA ODNOWIONA", 1.2f)
+            return
+        }
         invulnTimer = 0.95f
         val isCriticalHit = heavy || shield <= 1f
         val hDx = srcX - px
@@ -4326,8 +4486,11 @@ class GameSimulation(
             val archonBonusShards = bossesKilled * bestiaryTier(EnemyKind.ARCHON) * 12
             val cultistShardMult = 1f + bestiaryTier(EnemyKind.CULTIST) * 0.06f
             val greedShardMult = 1f + metaRank(MetaUpgrade.GREED_SHARDS) * 0.12f
+            val modShardMult = RunModifier.totalShardMultiplier(activeModeType, activeModifiers.map { it.name })
             val baseShards = (kills * 2 + elitesKilled * 14 + bossesKilled * 60 + wave * 6 + (maxStreak / 2) + contractShardsBonus).coerceAtLeast(10)
-            val shardsEarned = ((baseShards + archonBonusShards) * cultistShardMult * greedShardMult * settings.difficulty.shardMult).toInt()
+            val shardsEarned = if (activeModeType == GameModeType.TRAINING_FORGE) 0 else {
+                ((baseShards + archonBonusShards) * cultistShardMult * greedShardMult * settings.difficulty.shardMult * modShardMult).toInt()
+            }
 
             val runKillsMap = mutableMapOf<String, Int>()
             val newTiers = mutableListOf<String>()
@@ -4371,7 +4534,10 @@ class GameSimulation(
                 artifactsCollected = activeArtifacts.map { it.title },
                 weaponUsed = settings.effectiveWeapon().title,
                 difficultyTitle = settings.difficulty.title,
-                contractsCompleted = contractsCompleted
+                contractsCompleted = contractsCompleted,
+                gameModeType = activeModeType,
+                activeModifiers = activeModifiers.map { it.title },
+                dailyScore = if (activeModeType == GameModeType.DAILY_GAUNTLET) computeDailyScore() else 0
             )
             lastResult = res
             if (!resultSent) {
@@ -4430,7 +4596,9 @@ class GameSimulation(
                 } else {
                     adjustSanity(0.9f)
                     gems += v
-                    val xpMult = (if (eclipseXpBoost) 1.35f else 1f) * (if (hasArtifact(Artifact.ALCHEMIST_ORB)) 1.25f else 1f)
+                    val xpMult = (if (eclipseXpBoost) 1.35f else 1f) *
+                        (if (hasArtifact(Artifact.ALCHEMIST_ORB)) 1.25f else 1f) *
+                        (if (RunModifier.ASH_GREED in activeModifiers) 1.25f else 1f)
                     xp += v * xpMult
                     streak++
                     streakTimer = 4.6f
@@ -4630,7 +4798,8 @@ class GameSimulation(
             com.example.ember.model.DifficultyTier.ACOLYTE -> 0.72f
             com.example.ember.model.DifficultyTier.WANDERER -> 1.0f
             com.example.ember.model.DifficultyTier.ABYSSAL -> 1.25f
-        }
+        } * (if (RunModifier.OVERCHARGED_BELL in activeModifiers) 1.35f else 1f) *
+            (if (hasTalent(ClassTalent.WARDEN_IRON_STANCE)) 0.80f else 1f)
         val pactDrain = (if (whisperPact) 0.25f else 0f) + (if (shadowPact) 0.25f else 0f)
         val rageDrain = if (psycheResolve == PsycheResolve.AFFLICTED_RAGE) 0.38f else 0f
         val horrorDrain = min(3, nearHorrors) * 0.32f
@@ -5411,6 +5580,8 @@ class GameSimulation(
 
     private fun resetPools() {
         eActive.fill(false)
+        eMovePhase.fill(0f)
+        eAttackRecoil.fill(0f)
         pActive.fill(false)
         gActive.fill(false)
         relActive.fill(false)
@@ -5774,9 +5945,18 @@ class GameSimulation(
             bloodVignetteIntensity = bloodVignetteIntensity,
             damageBiasX = damageHitBiasX,
             damageBiasY = damageHitBiasY,
-            bloodSplatters = buildBloodSplattersHud()
+            bloodSplatters = buildBloodSplattersHud(),
+            gameModeType = activeModeType,
+            activeModifierBadges = activeModifiers.map { it.title },
+            compactHud = settings.compactHud,
+            bossRushIndex = bossRushIndex,
+            bossRushTotal = BossRushCatalog.bosses.size,
+            dailyScore = computeDailyScore()
         )
     }
+
+    private fun computeDailyScore(): Int =
+        kills * 12 + elitesKilled * 45 + bossesKilled * 180 + (runTime * 4f).toInt()
 
     private fun buildBloodSplattersHud(): List<BloodSplatterHud> {
         var list: ArrayList<BloodSplatterHud>? = null
@@ -5894,7 +6074,15 @@ class GameSimulation(
         for (t in 0 until MAX_TOTEMS) {
             if (totemHitFlash[t] > 0f) totemHitFlash[t] = max(0f, totemHitFlash[t] - dt * 4.5f)
         }
-        if (stageEndless || stageCleared || mode != GameMode.PLAYING) return
+        if (stageCleared || mode != GameMode.PLAYING) return
+
+        if (activeModeType == GameModeType.BOSS_RUSH) {
+            updateBossRush(dt)
+            return
+        }
+        if (activeModeType == GameModeType.DAILY_GAUNTLET || activeModeType == GameModeType.TRAINING_FORGE || stageEndless) {
+            return
+        }
 
         // Spawn stage totems on first tick of campaign level
         if (totemsTotalCount == 0 && activeStage.totemCount > 0) {
@@ -5923,6 +6111,75 @@ class GameSimulation(
         }
     }
 
+    private fun updateBossRush(dt: Float) {
+        if (activeBossSlot != -1 || activeMiniBossSlot != -1) return
+        val bosses = BossRushCatalog.bosses
+        if (bossRushIndex >= bosses.size) {
+            completeBossRush()
+            return
+        }
+        bossRushNextTimer -= dt
+        if (bossRushNextTimer <= 0f) {
+            val nextBoss = bosses[bossRushIndex]
+            bossRushIndex++
+            wave = bossRushIndex
+            bossRushNextTimer = 1.1f
+            if (nextBoss.isMiniBoss) {
+                spawnMiniBoss(nextBoss)
+            } else {
+                spawnMainBoss(nextBoss)
+            }
+        }
+    }
+
+    private fun completeBossRush() {
+        if (stageCleared) return
+        stageCleared = true
+        stageStarsEarned = 3
+        val modMult = RunModifier.totalShardMultiplier(GameModeType.BOSS_RUSH, activeModifiers.map { it.name })
+        stageRewardShards = (160 * modMult * settings.difficulty.shardMult).toInt()
+        audio.playUpgrade()
+        audio.playBell()
+        showSubtitle("SĄD BOSSÓW UKOŃCZONY! +$stageRewardShards ODŁAMKÓW", 4.0f)
+        narrate("Wszyscy Władcy Otchłani zostali pokonani.", urgent = true)
+        mode = GameMode.PAUSED
+
+        val runKillsMap = HashMap<String, Int>()
+        EnemyKind.entries.forEach { k ->
+            val c = runKillsByKind[k.id]
+            if (c > 0) runKillsMap[k.name] = c
+        }
+        val res = RunResult(
+            timeSec = runTime,
+            previousBestSec = bestTimeSec,
+            isNewPb = runTime > bestTimeSec,
+            kills = kills,
+            elitesKilled = elitesKilled,
+            bossesKilled = bossesKilled,
+            maxStreak = maxStreak,
+            waveReached = BossRushCatalog.bosses.size,
+            eliteSeed = eliteSeed,
+            playerClass = settings.selectedClass,
+            arena = settings.arena,
+            ashShardsEarned = stageRewardShards,
+            perfectDashes = perfectDashes,
+            parries = parries,
+            maxTempo = maxTempoReached,
+            killsByKind = runKillsMap,
+            artifactsCollected = activeArtifacts.map { it.title },
+            weaponUsed = settings.effectiveWeapon().title,
+            difficultyTitle = settings.difficulty.title,
+            contractsCompleted = contractsCompleted,
+            gameModeType = GameModeType.BOSS_RUSH,
+            activeModifiers = activeModifiers.map { it.title }
+        )
+        lastResult = res
+        if (!resultSent) {
+            resultSent = true
+            onRunFinished(res)
+        }
+    }
+
     private fun completeCurrentStage() {
         if (stageCleared) return
         stageCleared = true
@@ -5932,7 +6189,8 @@ class GameSimulation(
             shieldRatio >= 0.4f -> 2
             else -> 1
         }
-        stageRewardShards = activeStage.shardReward + stageStarsEarned * 15
+        val modMult = RunModifier.totalShardMultiplier(activeModeType, activeModifiers.map { it.name })
+        stageRewardShards = ((activeStage.shardReward + stageStarsEarned * 15) * modMult).toInt()
         audio.playUpgrade()
         audio.playBell()
         showSubtitle("POZIOM UKOŃCZONY! ${"★".repeat(stageStarsEarned)}  +${stageRewardShards} ODŁAMKÓW", 4.0f)
@@ -5964,7 +6222,9 @@ class GameSimulation(
             artifactsCollected = activeArtifacts.map { it.title },
             weaponUsed = settings.effectiveWeapon().title,
             difficultyTitle = settings.difficulty.title,
-            contractsCompleted = contractsCompleted
+            contractsCompleted = contractsCompleted,
+            gameModeType = activeModeType,
+            activeModifiers = activeModifiers.map { it.title }
         )
         lastResult = res
         if (!resultSent) {
@@ -5974,7 +6234,13 @@ class GameSimulation(
     }
 
     fun currentStageProgress(): Float {
-        if (stageEndless) return ((runTime % 60f) / 60f).coerceIn(0f, 1f)
+        when (activeModeType) {
+            GameModeType.BOSS_RUSH -> return (bossRushIndex.toFloat() / BossRushCatalog.bosses.size.toFloat()).coerceIn(0f, 1f)
+            GameModeType.DAILY_GAUNTLET -> return ((runTime % 60f) / 60f).coerceIn(0f, 1f)
+            GameModeType.TRAINING_FORGE -> return 0f
+            GameModeType.ENDLESS -> return ((runTime % 60f) / 60f).coerceIn(0f, 1f)
+            GameModeType.CAMPAIGN -> if (stageEndless) return ((runTime % 60f) / 60f).coerceIn(0f, 1f)
+        }
         return when (activeStage.objectiveType) {
             StageObjectiveType.PURGE -> {
                 if (activeStage.targetKills <= 0) 1f
@@ -6010,7 +6276,17 @@ class GameSimulation(
     }
 
     private fun currentStageObjectiveText(): String {
-        if (stageEndless) return "Przetrwaj kolejne fale · Fala $wave"
+        when (activeModeType) {
+            GameModeType.BOSS_RUSH -> {
+                val total = BossRushCatalog.bosses.size
+                val cur = bossRushIndex.coerceIn(1, total)
+                return "Sąd Bossów: $cur / $total"
+            }
+            GameModeType.DAILY_GAUNTLET -> return "Próba Dnia · Wynik ${computeDailyScore()}"
+            GameModeType.TRAINING_FORGE -> return "Kuźnia Prób · Szybkie odnowienie i testy"
+            GameModeType.ENDLESS -> return "Przetrwaj kolejne fale · Fala $wave"
+            GameModeType.CAMPAIGN -> if (stageEndless) return "Przetrwaj kolejne fale · Fala $wave"
+        }
         return when (activeStage.objectiveType) {
             StageObjectiveType.PURGE -> "Plugawcy: $kills / ${activeStage.targetKills}"
             StageObjectiveType.TOTEMS -> {
@@ -6029,7 +6305,7 @@ class GameSimulation(
     }
 
     private fun currentTutorialHint(): String {
-        if (!settings.tutorialHints || mode != GameMode.PLAYING || stageEndless) return ""
+        if (!settings.tutorialHints || mode != GameMode.PLAYING || stageEndless || activeModeType != GameModeType.CAMPAIGN) return ""
         if (tutorialElapsed > 26f) return ""
         return when {
             tutorialElapsed < 6f -> "Ruch i wzrok: lewa gałka + prawy ekran"

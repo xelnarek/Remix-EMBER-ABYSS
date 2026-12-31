@@ -1386,7 +1386,10 @@ data class GameSettings(
     val endlessMode: Boolean = false,
     val simpleMobileControls: Boolean = false,
     val momentumFlow: Boolean = true,
-    val selectedWeaponSkin: String = WeaponSkin.BLACKENED_IRON.name
+    val selectedWeaponSkin: String = WeaponSkin.BLACKENED_IRON.name,
+    val gameModeType: GameModeType = GameModeType.CAMPAIGN,
+    val activeRunModifiers: Set<String> = emptySet(),
+    val compactHud: Boolean = false
 ) {
     fun effectiveWeapon(): WeaponDef =
         if (selectedWeaponId in 0 until WeaponDef.entries.size) {
@@ -1397,6 +1400,8 @@ data class GameSettings(
 
     fun effectiveStage(): CampaignStage = CampaignStage.byId(selectedStageId)
     fun effectiveWeaponSkin(): WeaponSkin = WeaponSkin.byName(selectedWeaponSkin)
+    fun effectiveModeType(): GameModeType =
+        if (endlessMode && gameModeType == GameModeType.CAMPAIGN) GameModeType.ENDLESS else gameModeType
 }
 
 data class UserProfile(
@@ -1418,7 +1423,12 @@ data class UserProfile(
     val forgedRunes: Set<String> = emptySet(),
     val stageStars: Map<String, Int> = emptyMap(),
     val unlockedStageIdx: Int = 0,
-    val ownedWeaponSkins: Set<String> = setOf(WeaponSkin.BLACKENED_IRON.name)
+    val ownedWeaponSkins: Set<String> = setOf(WeaponSkin.BLACKENED_IRON.name),
+    val unlockedClassTalents: Set<String> = emptySet(),
+    val equippedClassTalents: Map<String, Set<String>> = emptyMap(),
+    val dailyCompletedDay: Long = -1L,
+    val dailyBestScore: Int = 0,
+    val bossRushBestSec: Float = 0f
 ) {
     fun metaRank(u: MetaUpgrade): Int = (metaRanks[u.name] ?: 0).coerceIn(0, u.maxRank)
     fun masteryXp(pc: PlayerClass): Int = classMastery[pc.name] ?: 0
@@ -1431,6 +1441,10 @@ data class UserProfile(
     fun ownsWeaponSkin(skin: WeaponSkin): Boolean = skin == WeaponSkin.BLACKENED_IRON || skin.name in ownedWeaponSkins
     fun starsForStage(stage: CampaignStage): Int = (stageStars[stage.name] ?: 0).coerceIn(0, 3)
     fun isStageUnlocked(stage: CampaignStage): Boolean = stage.id <= unlockedStageIdx
+    fun isTalentUnlocked(t: ClassTalent): Boolean = t.name in unlockedClassTalents
+    fun equippedTalentsFor(pc: PlayerClass): Set<String> = equippedClassTalents[pc.name].orEmpty()
+    fun isTalentEquipped(t: ClassTalent): Boolean = t.name in equippedTalentsFor(t.playerClass)
+    fun totalInvestedMetaShards(): Int = MetaUpgrade.entries.sumOf { it.totalInvestedUpTo(metaRank(it)) }
 }
 
 data class DamageNumberHud(
@@ -1487,7 +1501,10 @@ data class RunResult(
     val artifactsCollected: List<String> = emptyList(),
     val weaponUsed: String = "",
     val difficultyTitle: String = "",
-    val contractsCompleted: Int = 0
+    val contractsCompleted: Int = 0,
+    val gameModeType: GameModeType = GameModeType.CAMPAIGN,
+    val activeModifiers: List<String> = emptyList(),
+    val dailyScore: Int = 0
 )
 
 enum class PsycheResolve(
@@ -1664,7 +1681,13 @@ data class HudSnapshot(
     val bloodVignetteIntensity: Float = 0f,
     val damageBiasX: Float = 0f,
     val damageBiasY: Float = 0f,
-    val bloodSplatters: List<BloodSplatterHud> = emptyList()
+    val bloodSplatters: List<BloodSplatterHud> = emptyList(),
+    val gameModeType: GameModeType = GameModeType.CAMPAIGN,
+    val activeModifierBadges: List<String> = emptyList(),
+    val compactHud: Boolean = false,
+    val bossRushIndex: Int = 0,
+    val bossRushTotal: Int = 0,
+    val dailyScore: Int = 0
 )
 
 data class BloodSplatterHud(

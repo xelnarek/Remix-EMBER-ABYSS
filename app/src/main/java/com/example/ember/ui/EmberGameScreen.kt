@@ -22,10 +22,14 @@ import com.example.ember.game.GameSimulation
 import com.example.ember.game.GyroscopeController
 import com.example.ember.gfx.EmberRenderer
 import com.example.ember.gfx.EmberTextureView
+import com.example.ember.model.ClassTalent
+import com.example.ember.model.DailyChallengeGenerator
 import com.example.ember.model.GameMode
+import com.example.ember.model.GameModeType
 import com.example.ember.model.GameSettings
 import com.example.ember.model.HudSnapshot
 import com.example.ember.model.MetaUpgrade
+import com.example.ember.model.RunModifier
 
 @Composable
 fun EmberGameScreen() {
@@ -47,15 +51,34 @@ fun EmberGameScreen() {
             onRunFinished = { result ->
                 val afterRun = profileStore.recordRun(profile, result)
                 val simRef = self
-                val updated = if (simRef != null && simRef.stageCleared && !simRef.stageEndless) {
-                    profileStore.recordStageClear(
-                        current = afterRun,
-                        stage = simRef.activeStage,
-                        stars = simRef.stageStarsEarned,
-                        shardBonus = 0
-                    )
-                } else {
-                    afterRun
+                val updated = when {
+                    result.gameModeType == GameModeType.DAILY_GAUNTLET -> {
+                        val day = DailyChallengeGenerator.currentEpochDay()
+                        if (result.dailyScore > 0) {
+                            profileStore.recordDailyClear(
+                                current = afterRun,
+                                epochDay = day,
+                                score = result.dailyScore,
+                                bonusShards = 0
+                            )
+                        } else afterRun
+                    }
+                    result.gameModeType == GameModeType.BOSS_RUSH && simRef != null && simRef.stageCleared -> {
+                        profileStore.recordBossRushClear(
+                            current = afterRun,
+                            clearTimeSec = result.timeSec,
+                            bonusShards = 0
+                        )
+                    }
+                    simRef != null && simRef.stageCleared && !simRef.stageEndless -> {
+                        profileStore.recordStageClear(
+                            current = afterRun,
+                            stage = simRef.activeStage,
+                            stars = simRef.stageStarsEarned,
+                            shardBonus = 0
+                        )
+                    }
+                    else -> afterRun
                 }
                 profile = updated
                 self?.bestTimeSec = updated.bestTimeSec
@@ -71,6 +94,7 @@ fun EmberGameScreen() {
             metaRanks = profile.metaRanks
             bestiaryKills = profile.bestiaryKills
             forgedRunes = profile.forgedRunes
+            equippedClassTalents = profile.equippedClassTalents
         }
     }
     val gyroController = remember { GyroscopeController(context, sim) }
@@ -162,6 +186,30 @@ fun EmberGameScreen() {
         }
     }
 
+    fun applyRespecMeta(): Result<Unit> {
+        return profileStore.respecMetaUpgrades(profile).map { updated ->
+            profile = updated
+            sim.metaRanks = updated.metaRanks
+            audio.playUpgrade()
+        }
+    }
+
+    fun applyUnlockTalent(talent: ClassTalent): Result<Unit> {
+        return profileStore.unlockClassTalent(profile, talent).map { updated ->
+            profile = updated
+            sim.equippedClassTalents = updated.equippedClassTalents
+            audio.playUpgrade()
+        }
+    }
+
+    fun applyToggleTalent(talent: ClassTalent): Result<Unit> {
+        return profileStore.toggleEquipClassTalent(profile, talent).map { updated ->
+            profile = updated
+            sim.equippedClassTalents = updated.equippedClassTalents
+            audio.playUpgrade()
+        }
+    }
+
     fun applyRuneForge(rune: com.example.ember.model.ForgedRune): Result<Unit> {
         return profileStore.forgeRune(profile, rune).map { updated ->
             profile = updated
@@ -229,12 +277,31 @@ fun EmberGameScreen() {
                         profile.settings.copy(
                             selectedStageId = stage.id,
                             arena = stage.arenaType,
-                            endlessMode = false
+                            endlessMode = false,
+                            gameModeType = GameModeType.CAMPAIGN
                         )
                     )
                 },
                 onToggleEndless = { enabled ->
-                    applySettings(profile.settings.copy(endlessMode = enabled))
+                    applySettings(
+                        profile.settings.copy(
+                            endlessMode = enabled,
+                            gameModeType = if (enabled) GameModeType.ENDLESS else GameModeType.CAMPAIGN
+                        )
+                    )
+                },
+                onSelectModeType = { mode ->
+                    applySettings(
+                        profile.settings.copy(
+                            gameModeType = mode,
+                            endlessMode = mode == GameModeType.ENDLESS
+                        )
+                    )
+                },
+                onToggleRunModifier = { mod ->
+                    val curr = profile.settings.activeRunModifiers.toMutableSet()
+                    if (!curr.add(mod.name)) curr.remove(mod.name)
+                    applySettings(profile.settings.copy(activeRunModifiers = curr))
                 },
                 onPlay = {
                     if (!profile.introSeen) {
@@ -339,6 +406,9 @@ fun EmberGameScreen() {
                     "Wykryto: $note"
                 },
                 onPurchaseMeta = ::applyMetaPurchase,
+                onRespecMeta = ::applyRespecMeta,
+                onUnlockTalent = ::applyUnlockTalent,
+                onToggleTalent = ::applyToggleTalent,
                 onForgeRune = ::applyRuneForge,
                 onPurchaseSkin = ::applySkinPurchase,
                 onExportEmber1 = { profileStore.exportEmber1(profile) },
@@ -350,6 +420,7 @@ fun EmberGameScreen() {
                         sim.metaRanks = imported.metaRanks
                         sim.bestiaryKills = imported.bestiaryKills
                         sim.forgedRunes = imported.forgedRunes
+                        sim.equippedClassTalents = imported.equippedClassTalents
                         narrator.enabled = imported.settings.narratorEnabled
                         if (imported.settings.gyroEnabled && gyroController.hasGyro) {
                             gyroController.start()
@@ -366,6 +437,7 @@ fun EmberGameScreen() {
                         sim.metaRanks = restored.metaRanks
                         sim.bestiaryKills = restored.bestiaryKills
                         sim.forgedRunes = restored.forgedRunes
+                        sim.equippedClassTalents = restored.equippedClassTalents
                         narrator.enabled = restored.settings.narratorEnabled
                         if (restored.settings.gyroEnabled && gyroController.hasGyro) {
                             gyroController.start()

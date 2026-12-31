@@ -5,14 +5,17 @@ import android.content.Context
 import android.util.Base64
 import com.example.ember.model.ArenaType
 import com.example.ember.model.Artifact
+import com.example.ember.model.ClassTalent
 import com.example.ember.model.DifficultyTier
 import com.example.ember.model.FpsCap
+import com.example.ember.model.GameModeType
 import com.example.ember.model.GameSettings
 import com.example.ember.model.MetaUpgrade
 import com.example.ember.model.PlayerClass
 import com.example.ember.model.QualityPreset
 import com.example.ember.model.RunResult
 import com.example.ember.model.UserProfile
+import com.example.ember.model.totalInvestedUpTo
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -207,6 +210,91 @@ class ProfileStore(private val context: Context) {
         return Result.success(updated)
     }
 
+    fun respecMetaUpgrades(current: UserProfile): Result<UserProfile> {
+        val refund = current.totalInvestedMetaShards()
+        if (refund <= 0) {
+            return Result.failure(IllegalStateException("Brak wykupionych błogosławieństw do zwrotu."))
+        }
+        val updated = current.copy(
+            ashShards = current.ashShards + refund,
+            metaRanks = emptyMap()
+        )
+        save(updated, keepBackup = true)
+        return Result.success(updated)
+    }
+
+    fun unlockClassTalent(current: UserProfile, talent: ClassTalent): Result<UserProfile> {
+        if (current.isTalentUnlocked(talent)) {
+            return toggleEquipClassTalent(current, talent)
+        }
+        val masteryLv = current.masteryLevel(talent.playerClass)
+        if (masteryLv < talent.requiredMastery) {
+            return Result.failure(
+                IllegalStateException("Wymagany Mistrz. poz. ${talent.requiredMastery} klasy ${talent.playerClass.displayName}.")
+            )
+        }
+        if (current.ashShards < talent.cost) {
+            return Result.failure(IllegalStateException("Potrzeba ${talent.cost} Odłamków Popiołu."))
+        }
+        val pcName = talent.playerClass.name
+        val currentEquipped = current.equippedClassTalents[pcName].orEmpty()
+        val nextEquipped = if (currentEquipped.size < ClassTalent.MAX_EQUIPPED_PER_CLASS) {
+            current.equippedClassTalents + (pcName to (currentEquipped + talent.name))
+        } else {
+            current.equippedClassTalents
+        }
+        val updated = current.copy(
+            ashShards = current.ashShards - talent.cost,
+            unlockedClassTalents = current.unlockedClassTalents + talent.name,
+            equippedClassTalents = nextEquipped
+        )
+        save(updated, keepBackup = true)
+        return Result.success(updated)
+    }
+
+    fun toggleEquipClassTalent(current: UserProfile, talent: ClassTalent): Result<UserProfile> {
+        if (!current.isTalentUnlocked(talent)) {
+            return Result.failure(IllegalStateException("Najpierw odblokuj talent: ${talent.title}."))
+        }
+        val pcName = talent.playerClass.name
+        val currentSet = current.equippedClassTalents[pcName].orEmpty()
+        val nextSet = if (talent.name in currentSet) {
+            currentSet - talent.name
+        } else if (currentSet.size < ClassTalent.MAX_EQUIPPED_PER_CLASS) {
+            currentSet + talent.name
+        } else {
+            return Result.failure(
+                IllegalStateException("Możesz aktywować maksymalnie ${ClassTalent.MAX_EQUIPPED_PER_CLASS} talenty na klasę.")
+            )
+        }
+        val updated = current.copy(
+            equippedClassTalents = current.equippedClassTalents + (pcName to nextSet)
+        )
+        save(updated, keepBackup = false)
+        return Result.success(updated)
+    }
+
+    fun recordDailyClear(current: UserProfile, epochDay: Long, score: Int, bonusShards: Int): UserProfile {
+        val updated = current.copy(
+            ashShards = current.ashShards + bonusShards.coerceAtLeast(0),
+            dailyCompletedDay = maxOf(current.dailyCompletedDay, epochDay),
+            dailyBestScore = maxOf(current.dailyBestScore, score.coerceAtLeast(0))
+        )
+        save(updated, keepBackup = true)
+        return updated
+    }
+
+    fun recordBossRushClear(current: UserProfile, clearTimeSec: Float, bonusShards: Int): UserProfile {
+        val prevBest = current.bossRushBestSec
+        val nextBest = if (prevBest <= 0f || clearTimeSec < prevBest) clearTimeSec else prevBest
+        val updated = current.copy(
+            ashShards = current.ashShards + bonusShards.coerceAtLeast(0),
+            bossRushBestSec = nextBest
+        )
+        save(updated, keepBackup = true)
+        return updated
+    }
+
     fun hasPreviousBackup(): Boolean = backupFile.exists()
 
     fun restorePreviousProfile(): Result<UserProfile> {
@@ -267,8 +355,19 @@ class ProfileStore(private val context: Context) {
         val artifactsJson = JSONArray()
         profile.discoveredArtifacts.forEach { artifactsJson.put(it) }
 
+        val unlockedTalentsJson = JSONArray()
+        profile.unlockedClassTalents.forEach { unlockedTalentsJson.put(it) }
+        val equippedTalentsJson = JSONObject()
+        profile.equippedClassTalents.forEach { (k, set) ->
+            val arr = JSONArray()
+            set.forEach { arr.put(it) }
+            equippedTalentsJson.put(k, arr)
+        }
+        val activeRunModsJson = JSONArray()
+        s.activeRunModifiers.forEach { activeRunModsJson.put(it) }
+
         return JSONObject().apply {
-            put("v", 3)
+            put("v", 4)
             put("bestTimeSec", profile.bestTimeSec.toDouble())
             put("bestKills", profile.bestKills)
             val forgedRunesJson = JSONArray()
@@ -289,6 +388,11 @@ class ProfileStore(private val context: Context) {
             put("discoveredArtifacts", artifactsJson)
             put("forgedRunes", forgedRunesJson)
             put("ownedWeaponSkins", ownedSkinsJson)
+            put("unlockedClassTalents", unlockedTalentsJson)
+            put("equippedClassTalents", equippedTalentsJson)
+            put("dailyCompletedDay", profile.dailyCompletedDay)
+            put("dailyBestScore", profile.dailyBestScore)
+            put("bossRushBestSec", profile.bossRushBestSec.toDouble())
             val stageStarsJson = JSONObject()
             profile.stageStars.forEach { (k, v) -> stageStarsJson.put(k, v) }
             put("stageStars", stageStarsJson)
@@ -337,6 +441,9 @@ class ProfileStore(private val context: Context) {
                 put("simpleMobileControls", s.simpleMobileControls)
                 put("momentumFlow", s.momentumFlow)
                 put("selectedWeaponSkin", s.selectedWeaponSkin)
+                put("gameModeType", s.gameModeType.name)
+                put("activeRunModifiers", activeRunModsJson)
+                put("compactHud", s.compactHud)
             })
         }.toString()
     }
@@ -426,7 +533,29 @@ class ProfileStore(private val context: Context) {
                 momentumFlow = sObj.optBoolean("momentumFlow", true),
                 selectedWeaponSkin = com.example.ember.model.WeaponSkin.byName(
                     sObj.optString("selectedWeaponSkin", com.example.ember.model.WeaponSkin.BLACKENED_IRON.name)
-                ).name
+                ).name,
+                gameModeType = run {
+                    val rawMode = sObj.optString("gameModeType", "")
+                    if (rawMode.isNotBlank()) {
+                        enumOr(rawMode, GameModeType.CAMPAIGN)
+                    } else if (sObj.optBoolean("endlessMode", false)) {
+                        GameModeType.ENDLESS
+                    } else {
+                        GameModeType.CAMPAIGN
+                    }
+                },
+                activeRunModifiers = run {
+                    val modsArr = sObj.optJSONArray("activeRunModifiers")
+                    val set = mutableSetOf<String>()
+                    if (modsArr != null) {
+                        for (idx in 0 until modsArr.length()) {
+                            val item = modsArr.optString(idx, "")
+                            if (item.isNotBlank()) set.add(item)
+                        }
+                    }
+                    set
+                },
+                compactHud = sObj.optBoolean("compactHud", false)
             )
         } else {
             GameSettings()
@@ -453,6 +582,31 @@ class ProfileStore(private val context: Context) {
             for (idx in 0 until skinsArr.length()) {
                 val item = skinsArr.optString(idx, "")
                 if (item.isNotBlank()) ownedSkinsSet.add(item)
+            }
+        }
+        val unlockedTalentsArr = root.optJSONArray("unlockedClassTalents")
+        val unlockedTalentsSet = mutableSetOf<String>()
+        if (unlockedTalentsArr != null) {
+            for (idx in 0 until unlockedTalentsArr.length()) {
+                val item = unlockedTalentsArr.optString(idx, "")
+                if (item.isNotBlank()) unlockedTalentsSet.add(item)
+            }
+        }
+        val equippedTalentsObj = root.optJSONObject("equippedClassTalents")
+        val equippedTalentsMap = mutableMapOf<String, Set<String>>()
+        if (equippedTalentsObj != null) {
+            val keys = equippedTalentsObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val arr = equippedTalentsObj.optJSONArray(k)
+                val set = mutableSetOf<String>()
+                if (arr != null) {
+                    for (idx in 0 until arr.length()) {
+                        val item = arr.optString(idx, "")
+                        if (item.isNotBlank()) set.add(item)
+                    }
+                }
+                equippedTalentsMap[k] = set
             }
         }
         val stageStarsObj = root.optJSONObject("stageStars")
@@ -483,7 +637,12 @@ class ProfileStore(private val context: Context) {
             forgedRunes = forgedSet,
             stageStars = stageStarsMap,
             unlockedStageIdx = root.optInt("unlockedStageIdx", 0).coerceIn(0, com.example.ember.model.CampaignStage.entries.lastIndex),
-            ownedWeaponSkins = ownedSkinsSet
+            ownedWeaponSkins = ownedSkinsSet,
+            unlockedClassTalents = unlockedTalentsSet,
+            equippedClassTalents = equippedTalentsMap,
+            dailyCompletedDay = root.optLong("dailyCompletedDay", -1L),
+            dailyBestScore = root.optInt("dailyBestScore", 0),
+            bossRushBestSec = root.optDouble("bossRushBestSec", 0.0).toFloat()
         )
     }
 
