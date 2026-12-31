@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="abyss_void">#FF07090F</color>
+    <color name="abyss_basalt">#FF141822</color>
+    <color name="ember_copper">#FFE89B3C</color>
+    <color name="ember_gold">#FFFFC66A</color>
+    <color name="threat_crimson">#FFE83340</color>
+    <color name="shield_cyan">#FF2DCAD9</color>
+    <color name="bell_amethyst">#FF9D4EDD</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>
