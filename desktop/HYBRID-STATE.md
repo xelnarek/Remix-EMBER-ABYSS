@@ -18,3 +18,8 @@ Exposes existing simulation damage-number snapshots as projected, bounded combat
 - Mouse, Tab, Up/Down and Enter use the same dispatch; Escape closes sheets and returns to menu. Pause retains existing stop/resume.
 - Class and weapon selection exposed in dossier; forge reachable directly. Options expose quality, fullscreen, resolution, mouse sensitivity, and momentum along with existing switches. Fullscreen/resolution and momentum are session settings.
 - No changes to Android, game simulation or renderer source. No Unity or emulator.
+
+## 0.5.0 — Hybrid arsenal
+- Desktop ports the Android fantasy weapon catalog/simulation/renderer delta: IDs 10 Kompas Eteru and 11 Klepsydra Szronu; all original IDs 0–9 unchanged. The two weapons have distinct 3D meshes, primary and alternate behaviors; two evolutions and two conditional synergies.
+- Clickable 12-weapon loadout selector displays actual base stats and ALT cooldown. Uses existing persistent class/weapon profile; no new unlock cost for baseline weapons. Existing runes use the existing ProfileStore forge transaction and safeguards. Synergy catalog displays actual required pieces and effects, not automatically granted perks.
+- Validation includes desktop layout, direct simulation combat rules, native profile/rune transactions and GPU smoke (including campaign).

@@ -150,6 +150,16 @@ enum class WeaponDef(
         9, "Kosa Zaćmienia", "Szerokie ostrza półksiężyca pustki",
         0.29f, 48f, 49f, 1, 0.012f,
         "Żniwo Zaćmienia", "3 szerokie półksiężyce przebijające i piętnujące hordę", 4.7f, 0xFFC77DFF
+    ),
+    AETHER_COMPASS(
+        10, "Kompas Eteru", "Runiczny kompas: +30% obrażeń w powietrzu",
+        0.18f, 31f, 48f, 1, 0.012f,
+        "Trzy Kierunki", "Trzy zbiegające się odłamki eteru (1.65× obrażeń)", 4.8f, 0xFF78DCCC
+    ),
+    FROST_HOURGLASS(
+        11, "Klepsydra Szronu", "Kryształy mrozu spowalniają na 1.8 s",
+        0.34f, 42f, 36f, 1, 0.015f,
+        "Strefa Zimy", "Strefa mrozu w punkcie celowania; promień 5.5 i spowolnienie 3.2 s", 5.6f, 0xFF91C9FF
     );
 
     companion object {
@@ -938,6 +948,14 @@ enum class SynergyDef(
         "Odłamek Relikwii",
         "Riposta skraca CD Alt-Ognia i wzmacnia każdy kryt o +25%",
         0xFFFF9F1C
+    ),
+    AETHER_ASCENSION(
+        "Wzniesienie Eteru", "Wektor Eteru", "Taniec Pustki",
+        "+20% dodatkowych obrażeń podstawowych w powietrzu", 0xFF78DCCC
+    ),
+    WINTER_JUDGMENT(
+        "Wyrok Zimy", "Echo Klepsydry", "Pieczęć Mrozu",
+        "+12% obrażeń przeciw już spowolnionym wrogom", 0xFF91C9FF
     );
 
     fun matches(evolutions: Collection<String>, pacts: Collection<String>): Boolean {
@@ -1801,6 +1819,8 @@ val WeaponDef.rangeRating: Float
         WeaponDef.BELL_CANTOR -> 0.66f
         WeaponDef.ASH_CENSER -> 0.56f
         WeaponDef.SAWED_REAPER -> 0.36f
+        WeaponDef.AETHER_COMPASS -> 0.82f
+        WeaponDef.FROST_HOURGLASS -> 0.64f
     }
 
 val WeaponDef.critRating: Float
@@ -1815,6 +1835,8 @@ val WeaponDef.critRating: Float
         WeaponDef.BASTION_STAFF -> 0.54f
         WeaponDef.ASH_CENSER -> 0.50f
         WeaponDef.SAWED_REAPER -> 0.48f
+        WeaponDef.AETHER_COMPASS -> 0.72f
+        WeaponDef.FROST_HOURGLASS -> 0.56f
     }
 
 val EnemyKind.materialArchetype: String

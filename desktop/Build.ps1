@@ -53,6 +53,9 @@ Run-Tool 'javac.exe' (@('--release','17','-encoding','UTF-8','-cp',$cp,'-d',$cla
 Run-Tool 'java.exe' (@('-Xmx1g','-cp',($compiler -join ';'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-jvm-target','17','-classpath',"$cp;$classes",'-d',$classes)+$kotlins)
 Run-Tool 'javac.exe' @('--release','17','-encoding','UTF-8','-cp',$classes,'-d',$testClasses,(Join-Path $PSScriptRoot 'src\test\java\DesktopRulesTest.java'))
 Run-Tool 'java.exe' @('-cp',"$testClasses;$classes",'DesktopRulesTest')
+$testKotlin = Join-Path $PSScriptRoot 'src\test\kotlin\DesktopArsenalTest.kt'
+Run-Tool 'java.exe' @('-Xmx1g','-cp',($compiler -join ';'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-jvm-target','17','-classpath',"$cp;$classes",'-d',$testClasses,$testKotlin)
+Run-Tool 'java.exe' @('-cp',"$testClasses;$classes;$cp",'com.example.ember.desktop.DesktopArsenalTest')
 $jar=Join-Path $input 'EmberAbyssDesktop.jar'
 Run-Tool 'jar.exe' @('--create','--file',$jar,'-C',$classes,'.')
 if($Smoke -and !$Package){
@@ -60,7 +63,7 @@ if($Smoke -and !$Package){
 }
 if($Package){
     $appImage=Join-Path $stage 'app-image'
-    $opts=@('--type','app-image','--input',$input,'--dest',$appImage,'--name','EmberAbyssAIStudio','--app-version','0.4.0','--main-jar','EmberAbyssDesktop.jar','--main-class','com.example.ember.desktop.MainKt','--java-options','-Xmx1g')
+    $opts=@('--type','app-image','--input',$input,'--dest',$appImage,'--name','EmberAbyssAIStudio','--app-version','0.5.0','--main-jar','EmberAbyssDesktop.jar','--main-class','com.example.ember.desktop.MainKt','--java-options','-Xmx1g')
     if($RuntimeImage){$opts+=@('--runtime-image',$RuntimeImage)}
     Run-Tool 'jpackage.exe' $opts
     $app=Join-Path $appImage 'EmberAbyssAIStudio'
@@ -73,7 +76,7 @@ if($Package){
         if($result -notmatch 'DESKTOP SMOKE PASS'){throw 'Missing native smoke pass'}
         Write-Output $result
     }
-    $zip=Join-Path $stage 'Remix-EMBER-ABYSS-Windows-x64-0.4.0-Hybrid.zip'
+    $zip=Join-Path $stage 'Remix-EMBER-ABYSS-Windows-x64-0.5.0-Hybrid.zip'
     Compress-Archive -Path $app -DestinationPath $zip
     Write-Output "ZIP: $zip"
     Get-FileHash -LiteralPath $zip -Algorithm SHA256

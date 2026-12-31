@@ -323,6 +323,10 @@ class GameSimulation(
     private var synAshReliquary = false
     private var synEclipseReaper = false
     private var synSolarRiposte = false
+    private var aetherVectorPerk = false
+    private var hourglassEchoPerk = false
+    private var synAetherAscension = false
+    private var synWinterJudgment = false
     private var inNovaBurst = false
     private var inShatterBurst = false
     private var counterWindowTimer = 0f
@@ -460,6 +464,7 @@ class GameSimulation(
     val pFriendly = BooleanArray(MAX_PROJ)
     val pHoming = BooleanArray(MAX_PROJ)
     val pExplosive = FloatArray(MAX_PROJ)
+    private val pSlowSeconds = FloatArray(MAX_PROJ)
     val pX = FloatArray(MAX_PROJ)
     val pY = FloatArray(MAX_PROJ)
     val pZ = FloatArray(MAX_PROJ)
@@ -819,6 +824,10 @@ class GameSimulation(
         synAshReliquary = false
         synEclipseReaper = false
         synSolarRiposte = false
+        aetherVectorPerk = false
+        hourglassEchoPerk = false
+        synAetherAscension = false
+        synWinterJudgment = false
         inNovaBurst = false
         inShatterBurst = false
         counterWindowTimer = 0f
@@ -912,6 +921,8 @@ class GameSimulation(
             if (art != null) grantArtifact(art)
         } else {
             when (option.id) {
+                "evo_aether_vector" -> { aetherVectorPerk = true; activeEvolutions.add("Wektor Eteru") }
+                "evo_hourglass_echo" -> { hourglassEchoPerk = true; activeEvolutions.add("Echo Klepsydry") }
                 "evo_lance" -> { pierceCount += 2; dmgMult *= 1.18f; activeEvolutions.add("Lanca") }
                 "evo_sickle" -> { slowOnHit = true; fireRateMult *= 1.12f; activeEvolutions.add("Sierp") }
                 "evo_star" -> { markOnHit = true; gemMagnetBonus += 5f; activeEvolutions.add("Gwiazda") }
@@ -1090,6 +1101,8 @@ class GameSimulation(
                     synEclipseReaper = true
                     dmgMult *= 1.20f
                 }
+                SynergyDef.AETHER_ASCENSION -> { synAetherAscension = true }
+                SynergyDef.WINTER_JUDGMENT -> { synWinterJudgment = true }
                 SynergyDef.SOLAR_RIPOSTE -> {
                     synSolarRiposte = true
                     critBonusMult += 0.25f
@@ -1863,6 +1876,8 @@ class GameSimulation(
             WeaponDef.BASTION_STAFF -> 0.60f
             WeaponDef.SUNBURST_CARBINE -> 0.52f
             WeaponDef.RELIC_RIFLE -> 0.48f
+            WeaponDef.AETHER_COMPASS -> 0.50f
+            WeaponDef.FROST_HOURGLASS -> 0.78f
         }
         val kickScale = if (settings.reducedShake) 0.32f else 1.0f
         weaponRecoil = (0.70f + fireWeight * 0.72f).coerceAtMost(1.42f)
@@ -1891,7 +1906,12 @@ class GameSimulation(
         val rZ = -sin(yaw)
 
         val wepOverdriveDmg = 1f + (runWeaponLevel - 1) * 0.08f
-        val dmg = wep.damage * effectiveDamageMult() * wepOverdriveDmg * (1f + bloodEmber * 0.25f) * (if (ultActiveTimer > 0f) 1.38f else 1f)
+        val airBonus = if (!grounded) {
+            (if (wep == WeaponDef.AETHER_COMPASS) 1.30f else 1f) *
+                (if (aetherVectorPerk) 1.15f else 1f) *
+                (if (synAetherAscension) 1.20f else 1f)
+        } else 1f
+        val dmg = wep.damage * effectiveDamageMult() * wepOverdriveDmg * airBonus * (1f + bloodEmber * 0.25f) * (if (ultActiveTimer > 0f) 1.38f else 1f)
         val pellets = (if (ultActiveTimer > 0f) wep.pelletCount + 1 else wep.pelletCount) + (if (twinBolts) 1 else 0)
         // Spawn projectiles from the right-lower weapon barrel converging dynamically onto the crosshair ray hit
         val aimDist = computeAimDistance(camX, camY, camZ, fwdX, fwdY, fwdZ)
@@ -1912,6 +1932,7 @@ class GameSimulation(
         val baseRadius = when (wep) {
             WeaponDef.ECLIPSE_SCYTHE -> 0.48f
             WeaponDef.ASH_CENSER -> 0.34f
+            WeaponDef.FROST_HOURGLASS -> 0.36f
             WeaponDef.BLOOD_MORTAR -> 0.36f
             else -> 0.28f
         }
@@ -1941,7 +1962,8 @@ class GameSimulation(
                 life = if (wep == WeaponDef.ASH_CENSER) 1.15f else 1.6f,
                 cr = 1.45f * lastFlashR,
                 cg = 1.45f * lastFlashG,
-                cb = 1.45f * lastFlashB
+                cb = 1.45f * lastFlashB,
+                slowSeconds = if (wep == WeaponDef.FROST_HOURGLASS) 1.8f else 0f
             )
         }
         if (hasArtifact(Artifact.THUNDER_RELIQUARY) && shotCounter % 4 == 0) {
@@ -2010,7 +2032,8 @@ class GameSimulation(
         val convX = bdx / bLen
         val convY = bdy / bLen
         val convZ = bdz / bLen
-        val baseAltDmg = wep.damage * effectiveDamageMult() * altFireDmgMult
+        val baseAltDmg = wep.damage * effectiveDamageMult() * altFireDmgMult *
+            (if (hourglassEchoPerk) 1.20f else 1f)
 
         when (wep) {
             WeaponDef.RELIC_RIFLE -> {
@@ -2224,6 +2247,50 @@ class GameSimulation(
                 triggerWeaponFire(1.30f, 1.85f, 0.68f, 2.55f)
                 triggerWeaponImpact(camX + fwdX * 6f, camY + fwdY * 6f, camZ + fwdZ * 6f, 0.95f, 1.7f, 0.62f, 2.5f)
                 audio.playEnemyDeath(0f, true)
+            }
+            WeaponDef.AETHER_COMPASS -> {
+                // Three converging shards from separate origins; no extra spread or homing.
+                val convergence = (aimDist - 0.95f).coerceIn(3.0f, 30f)
+                for (side in -1..1) {
+                    val offset = side * 0.23f
+                    val sx = muzzleX + rX * offset
+                    val sz = muzzleZ + rZ * offset
+                    val dx = convX - rX * offset / convergence
+                    val dz = convZ - rZ * offset / convergence
+                    val length = sqrt(dx * dx + convY * convY + dz * dz).coerceAtLeast(0.01f)
+                    spawnProjectile(true, sx, muzzleY, sz, dx / length * 48f, convY / length * 48f, dz / length * 48f,
+                        baseAltDmg * 1.65f, pierceCount, 0.32f, 1.6f, 0.65f, 1.65f, 1.45f)
+                }
+                triggerWeaponFire(0.96f, 0.65f, 1.65f, 1.45f)
+                triggerWeaponImpact(camX + fwdX * 5f, camY + fwdY * 5f, camZ + fwdZ * 5f, 0.82f, 0.65f, 1.65f, 1.45f)
+                audio.playParry()
+            }
+            WeaponDef.FROST_HOURGLASS -> {
+                val distance = aimDist.coerceIn(3.5f, 28f)
+                val cx = camX + fwdX * distance
+                val cy = camY + fwdY * distance
+                val cz = camZ + fwdZ * distance
+                triggerRipple(cx, cz, 0.46f, 1.05f, 1.85f, 1.25f)
+                triggerWeaponImpact(cx, cy, cz, 0.95f, 0.46f, 1.05f, 1.85f)
+                triggerWeaponFire(0.95f, 0.46f, 1.05f, 1.85f)
+                for (i in 0 until MAX_ENEMIES) {
+                    if (!eActive[i] || eDissolve[i] > 0f) continue
+                    val dx = eX[i] - cx; val dy = eY[i] - cy; val dz = eZ[i] - cz
+                    if (dx * dx + dy * dy + dz * dz > 5.5f * 5.5f) continue
+                    val length = sqrt(dx * dx + dy * dy + dz * dz)
+                    val steps = max(1, (length / 0.4f).toInt() + 1)
+                    var blocked = false
+                    for (step in 1 until steps) {
+                        val t = step.toFloat() / steps
+                        if (ArenaLayout.hitsSolidCover(cx + dx * t, cy + dy * t, cz + dz * t, 0.15f)) { blocked = true; break }
+                    }
+                    if (blocked) continue
+                    damageEnemy(i, baseAltDmg * 1.5f, isCrit = false)
+                    eSlowTimer[i] = max(eSlowTimer[i], 3.2f)
+                    eStatus[i] = eStatus[i] or StatusFlags.SLOWED.bit
+                    spawnBurst(eX[i], eY[i], eZ[i], 6, 0.46f, 1.05f, 1.85f, 5f)
+                }
+                audio.playBell()
             }
         }
         if (synAlchemistJudgment) {
@@ -3329,8 +3396,8 @@ class GameSimulation(
                     if ((chainSpark || thunderSpearPerk || hasArtifact(Artifact.STORM_EYE) || currentMutator == ArenaMutator.STORM_SURGE) && isCrit) {
                         spawnChainSpark(e, pDmg[i] * (if (thunderSpearPerk) 0.62f else 0.45f))
                     }
-                    if (slowOnHit) {
-                        eSlowTimer[e] = 2.4f
+                    if (slowOnHit || pSlowSeconds[i] > 0f) {
+                        eSlowTimer[e] = max(eSlowTimer[e], max(if (slowOnHit) 2.4f else 0f, pSlowSeconds[i]))
                         eStatus[e] = eStatus[e] or StatusFlags.SLOWED.bit
                     }
                     if (markOnHit || pHoming[i]) {
@@ -3481,7 +3548,8 @@ class GameSimulation(
         val archonBonus = if (isBossTarget) 1f + bestiaryTier(EnemyKind.ARCHON) * 0.07f else 1f
         val titanBonus = if (isEliteTarget && titanSlayer) 1.28f else 1f
         val execMarkBonus = if (isEliteTarget && hasArtifact(Artifact.EXECUTIONER_MARK)) 1.25f else 1f
-        val frostBonus = if (synFrostCataclysm && eSlowTimer[idx] > 0f) 1.28f else 1f
+        val frostBonus = (if (synFrostCataclysm && eSlowTimer[idx] > 0f) 1.28f else 1f) *
+            (if (synWinterJudgment && eSlowTimer[idx] > 0f) 1.12f else 1f)
         val oracleCritBonus = bestiaryTier(EnemyKind.ORACLE) * 0.05f + critBonusMult
 
         val riposteCritMult = if (isCrit && counterWindowTimer > 0f && synSolarRiposte) 1.25f else 1f
@@ -4020,6 +4088,8 @@ class GameSimulation(
             )
         } else {
             listOf(
+                UpgradeOption("evo_aether_vector", ChoiceKind.EVOLUTION, "MOBILNOŚĆ", "Wektor Eteru", "+15% obrażeń podstawowych w powietrzu", 0xFF78DCCC, UpgradeRarity.RARE),
+                UpgradeOption("evo_hourglass_echo", ChoiceKind.EVOLUTION, "ALT-OGIEŃ", "Echo Klepsydry", "+20% obrażeń Alt-Ognia", 0xFF91C9FF, UpgradeRarity.RARE),
                 UpgradeOption("evo_lance", ChoiceKind.EVOLUTION, "EWOLUCJA", "Lanca", "+2 przebicia · +18% obrażeń", 0xFF2DCAD9, UpgradeRarity.RARE),
                 UpgradeOption("evo_sickle", ChoiceKind.EVOLUTION, "EWOLUCJA", "Sierp", "Spowalnia wrogów · +12% tempo", 0xFFE83340, UpgradeRarity.COMMON),
                 UpgradeOption("evo_star", ChoiceKind.EVOLUTION, "EWOLUCJA", "Gwiazda", "Piętnuje cele (kryty) · magnes", 0xFFFFC86B, UpgradeRarity.RARE),
@@ -4639,7 +4709,7 @@ class GameSimulation(
         vx: Float, vy: Float, vz: Float, dmg: Float,
         pierce: Int, radius: Float, life: Float,
         cr: Float, cg: Float, cb: Float,
-        homing: Boolean = false, explosiveRadius: Float = 0f
+        homing: Boolean = false, explosiveRadius: Float = 0f, slowSeconds: Float = 0f
     ) {
         for (i in 0 until MAX_PROJ) {
             if (!pActive[i]) {
@@ -4647,6 +4717,7 @@ class GameSimulation(
                 pFriendly[i] = friendly
                 pHoming[i] = homing
                 pExplosive[i] = explosiveRadius
+                pSlowSeconds[i] = slowSeconds
                 pX[i] = x; pY[i] = y; pZ[i] = z
                 pVx[i] = vx; pVy[i] = vy; pVz[i] = vz
                 pDmg[i] = dmg; pPierce[i] = pierce
