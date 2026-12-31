@@ -8,12 +8,15 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val emberHybrid = providers.gradleProperty("emberHybrid").map { it == "true" }.orElse(false).get()
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.emberabyss.dixagp"
+    applicationId = if (emberHybrid) "com.aistudio.emberabyss.dixagp.hybrid" else "com.aistudio.emberabyss.dixagp"
+    manifestPlaceholders["emberAppLabel"] = if (emberHybrid) "EMBER ABYSS HYBRID" else "EMBER ABYSS"
     minSdk = 24
     targetSdk = 37
     versionCode = 2
