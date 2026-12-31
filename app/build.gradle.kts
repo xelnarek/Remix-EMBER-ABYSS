@@ -19,8 +19,8 @@ android {
     manifestPlaceholders["emberAppLabel"] = if (emberHybrid) "EMBER ABYSS HYBRID" else "EMBER ABYSS"
     minSdk = 24
     targetSdk = 37
-    versionCode = 2
-    versionName = "1.1-hybrid"
+    versionCode = 3
+    versionName = "1.2-hybrid"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
