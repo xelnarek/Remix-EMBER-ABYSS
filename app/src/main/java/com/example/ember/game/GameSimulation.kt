@@ -102,6 +102,7 @@ class GameSimulation(
     var px = 0f
     var py = 0f
     var pz = 11f
+    private val flowVelocity = FloatArray(2)
     var vx = 0f
     var vy = 0f
     var vz = 0f
@@ -1455,6 +1456,12 @@ class GameSimulation(
             dashTimer -= dt
             vx = dashDirX * 24f
             vz = dashDirZ * 24f
+        } else if (settings.momentumFlow && !grounded) {
+            flowVelocity[0] = vx
+            flowVelocity[1] = vz
+            MomentumFlow.accelerate(flowVelocity, normWishX, normWishZ, speed, dt)
+            vx = flowVelocity[0]
+            vz = flowVelocity[1]
         } else {
             val accel = if (grounded) 15f else 7.5f
             vx += (normWishX * speed - vx) * min(1f, accel * dt)
@@ -4365,7 +4372,7 @@ class GameSimulation(
             val toCamY = phY[p] - camY
             val toCamZ = phZ[p] - camZ
             val distToCam = sqrt(toCamX * toCamX + toCamY * toCamY + toCamZ * toCamZ)
-            if (distToCam in 0.5f..32f) {
+            if (dist >= 2.2f && distToCam in 0.5f..32f) {
                 val dot = (toCamX * camFwdX + toCamY * camFwdY + toCamZ * camFwdZ) / distToCam
                 if (dot > 0.88f) { // Direct eye contact dissolves the phantom!
                     phDissolving[p] = true
