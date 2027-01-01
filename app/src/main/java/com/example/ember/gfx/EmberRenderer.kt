@@ -1762,6 +1762,23 @@ class EmberRenderer(
                     GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
                     GLES30.glUniform4f(locCol, sim.ptR[i] * ratio, sim.ptG[i] * ratio, sim.ptB[i] * ratio, 1f)
                     lib.impactRing.draw()
+                } else if (pKind == 8) {
+                    // Glowing thermal ember cinders with thermal buoyancy stretch and emissive pulsing
+                    val pulse = 1.0f + 0.22f * kotlin.math.sin((sim.runTime * 24f + i.toFloat()).toDouble()).toFloat()
+                    if (spd > 0.25f) {
+                        val yawDeg = Math.toDegrees(kotlin.math.atan2(-vx.toDouble(), -vz.toDouble())).toFloat()
+                        val pitchDeg = Math.toDegrees(kotlin.math.asin((vy / spd).coerceIn(-1f, 1f).toDouble())).toFloat()
+                        Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+                        Matrix.rotateM(modelM, 0, pitchDeg, 1f, 0f, 0f)
+                        val arcStretch = (1.15f + spd * 0.16f).coerceIn(1.15f, 3.2f)
+                        Matrix.scaleM(modelM, 0, s * pulse * 0.88f, s * pulse * 0.88f, s * pulse * arcStretch)
+                    } else {
+                        Matrix.scaleM(modelM, 0, s * pulse, s * pulse, s * pulse)
+                    }
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    val emberGlow = 0.65f + 0.65f * ratio
+                    GLES30.glUniform4f(locCol, sim.ptR[i] * emberGlow, sim.ptG[i] * emberGlow, sim.ptB[i] * emberGlow, 1f)
+                    lib.sparkShard.draw()
                 } else {
                     if (spd > 0.35f) {
                         val yawDeg = Math.toDegrees(kotlin.math.atan2(-vx.toDouble(), -vz.toDouble())).toFloat()

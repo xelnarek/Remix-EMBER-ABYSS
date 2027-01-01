@@ -86,4 +86,6 @@
     <string name="altar_tab_talents">TALENTY KLAS</string>
     <string name="altar_tab_relics">KUŹNIA I SKÓRKI</string>
     <string name="altar_respec">ZWROT 100% ODŁAMKÓW</string>
+    <string name="hud_combo_label">KOMBO</string>
+    <string name="stat_max_combo">MAKS. KOMBO</string>
 </resources>

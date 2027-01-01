@@ -381,6 +381,46 @@ fun CombatHud(
                 drawLine(hmCol, Offset(cx + d, cy + d), Offset(cx + l, cy + l), strokeWidth = 2.5.dp.toPx())
             }
 
+            // Reticle combo timer arc & multiplier readout (appears when combo >= 3)
+            if (snap.comboHits >= 3) {
+                val comboR = gap + arm + 8.dp.toPx()
+                val comboArcMaxSweep = 90f
+                val comboArcSweep = (snap.comboTimerNorm * comboArcMaxSweep).coerceIn(4f, comboArcMaxSweep)
+                val comboCol = when {
+                    snap.comboHits >= 50 -> ThreatCrimson
+                    snap.comboHits >= 35 -> EmberCopper
+                    snap.comboHits >= 20 -> EmberGold
+                    snap.comboHits >= 10 -> ShieldCyan
+                    else -> EmberGold.copy(alpha = 0.92f)
+                }
+                drawArc(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    startAngle = 90f - (comboArcMaxSweep * 0.5f),
+                    sweepAngle = comboArcMaxSweep,
+                    useCenter = false,
+                    topLeft = Offset(cx - comboR, cy - comboR),
+                    size = Size(comboR * 2f, comboR * 2f),
+                    style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = comboCol,
+                    startAngle = 90f - (comboArcSweep * 0.5f),
+                    sweepAngle = comboArcSweep,
+                    useCenter = false,
+                    topLeft = Offset(cx - comboR, cy - comboR),
+                    size = Size(comboR * 2f, comboR * 2f),
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                )
+                val comboTextY = cy + comboR + 13.dp.toPx()
+                val comboStr = "KOMBO ×${snap.comboHits} · ${String.format(java.util.Locale.US, "%.2f", snap.comboMultiplier)}×"
+                val comboTSize = 10.5.dp.toPx()
+                labelPaint.textSize = comboTSize
+                labelPaint.color = android.graphics.Color.BLACK
+                drawContext.canvas.nativeCanvas.drawText(comboStr, cx + 1f, comboTextY + 1f, labelPaint)
+                labelPaint.color = comboCol.toArgb()
+                drawContext.canvas.nativeCanvas.drawText(comboStr, cx, comboTextY, labelPaint)
+            }
+
             if (snap.threatArcStrength > 0.08f) {
                 val arcR = min(w, h) * 0.21f
                 val angleDeg = (snap.threatArcAngleRad * 180f / PI.toFloat()) - 90f
@@ -884,6 +924,22 @@ fun CombatHud(
                                                 fontWeight = FontWeight.Bold
                                             ),
                                             color = if (snap.adrenalineActive) EmberGold else ThreatCrimson
+                                        )
+                                    }
+                                    if (snap.comboHits >= 2) {
+                                        val bonusPct = ((snap.comboMultiplier - 1f) * 100f).toInt()
+                                        val comboCol = when {
+                                            snap.comboHits >= 50 -> ThreatCrimson
+                                            snap.comboHits >= 35 -> EmberCopper
+                                            snap.comboHits >= 20 -> EmberGold
+                                            snap.comboHits >= 10 -> ShieldCyan
+                                            else -> EmberGold
+                                        }
+                                        val comboText = if (bonusPct > 0) "KOMBO ×${snap.comboHits} (+${bonusPct}%)" else "KOMBO ×${snap.comboHits}"
+                                        BadgeChip(
+                                            text = comboText,
+                                            accent = comboCol,
+                                            modifier = Modifier.testTag("hud_combo_badge")
                                         )
                                     }
                                     if (snap.pylonBoostActive) BadgeChip("+ULT", EmberGold)

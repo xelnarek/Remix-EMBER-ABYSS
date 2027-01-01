@@ -89,6 +89,7 @@ class GameSimulation(
         const val BOSS_CUTSCENE_DURATION = 3.2f
         const val MINIBOSS_CUTSCENE_DURATION = 2.3f
         private const val GRAVITY = 24.5f
+        const val COMBO_WINDOW_BASE = 2.4f
     }
 
     val input = GameInput()
@@ -277,6 +278,10 @@ class GameSimulation(
     var streak = 0
     var streakTimer = 0f
     var maxStreak = 0
+    var comboHits = 0
+    var comboTimer = 0f
+    var maxCombo = 0
+    private var lastComboMilestone = 0
     var kills = 0
     var elitesKilled = 0
     var bossesKilled = 0
@@ -298,6 +303,24 @@ class GameSimulation(
     private var dmgMult = 1f
     private var fireRateMult = 1f
     private var moveMult = 1f
+
+    fun comboDamageMultiplier(): Float = when {
+        comboHits >= 50 -> 2.00f
+        comboHits >= 35 -> 1.60f
+        comboHits >= 20 -> 1.38f
+        comboHits >= 10 -> 1.22f
+        comboHits >= 5 -> 1.10f
+        else -> 1.00f
+    }
+
+    fun comboTierTitle(hits: Int = comboHits): String = when {
+        hits >= 50 -> "APOKALIPSA"
+        hits >= 35 -> "OTCHŁAŃ"
+        hits >= 20 -> "POŻOGA"
+        hits >= 10 -> "PŁOMIEŃ"
+        hits >= 5 -> "ŻAR"
+        else -> "ISKRA"
+    }
     private var gemMagnetBonus = 0f
     private var pierceCount = 0
     private var critBonusMult = 0f
@@ -795,6 +818,10 @@ class GameSimulation(
         streak = 0
         streakTimer = 0f
         maxStreak = 0
+        comboHits = 0
+        comboTimer = 0f
+        maxCombo = 0
+        lastComboMilestone = 0
         kills = 0
         elitesKilled = 0
         bossesKilled = 0
@@ -1787,7 +1814,7 @@ class GameSimulation(
         if (subtitleTimer > 0f) subtitleTimer = max(0f, subtitleTimer - dt)
         if (narratorBannerTimer > 0f) narratorBannerTimer = max(0f, narratorBannerTimer - dt)
 
-        // Streak & Blood Ember crescendo
+        // Streak & Blood Ember crescendo + Combat Combo decay
         if (streakTimer > 0f) {
             streakTimer -= dt
             if (streakTimer <= 0f) {
@@ -1796,10 +1823,18 @@ class GameSimulation(
                 lastAdrenalineMilestone = 0
             }
         }
+        if (comboTimer > 0f) {
+            comboTimer -= dt
+            if (comboTimer <= 0f) {
+                comboTimer = 0f
+                comboHits = 0
+                lastComboMilestone = 0
+            }
+        }
         val emberGain = if (settings.selectedClass == PlayerClass.WANDERER) 1.25f else 1f
-        val targetEmber = (streak * emberGain / 20f).coerceIn(0f, 1f)
+        val targetEmber = max(streak * emberGain / 20f, comboHits * emberGain / 30f).coerceIn(0f, 1f)
         bloodEmber += (targetEmber - bloodEmber) * min(1f, dt * 3.5f)
-        adrenalineActive = streak >= 10
+        adrenalineActive = streak >= 10 || comboHits >= 15
 
         if (streak >= 10 && lastAdrenalineMilestone < 10) {
             lastAdrenalineMilestone = 10
@@ -4065,7 +4100,7 @@ class GameSimulation(
         }
     }
 
-    private fun damageEnemy(idx: Int, baseAmount: Float, isCrit: Boolean) {
+    internal fun damageEnemy(idx: Int, baseAmount: Float, isCrit: Boolean) {
         val kindId = eKind[idx]
         val kindObj = EnemyKind.entries.getOrElse(kindId) { EnemyKind.SQUID }
         val isBossTarget = kindObj.isBoss
@@ -4100,7 +4135,8 @@ class GameSimulation(
             (if (executionJudgmentPerk) 1.65f else 1.45f) * shatterComboMult
         } else 1f
         val winterBonus = if (synWinterJudgment && eSlowTimer[idx] > 0f) 1.12f else 1f
-        val finalDmg = baseAmount * critMult * execMult * judgmentMult * squidBonus * juggBonus * heraldBonus * archonBonus * titanBonus * execMarkBonus * frostBonus * winterBonus
+        val comboMult = registerComboHit(eX[idx], eY[idx] + 0.9f, eZ[idx], isCrit)
+        val finalDmg = baseAmount * critMult * execMult * judgmentMult * comboMult * squidBonus * juggBonus * heraldBonus * archonBonus * titanBonus * execMarkBonus * frostBonus * winterBonus
         eHp[idx] -= finalDmg
         eHitFlash[idx] = 1f
         hitMarker = 1f
@@ -4122,7 +4158,7 @@ class GameSimulation(
             y = eY[idx] + (if (isBossTarget) 2.4f else 1.35f) + (randFloat() - 0.5f) * 0.35f,
             z = eZ[idx] + (randFloat() - 0.5f) * 0.65f,
             amount = max(1, finalDmg.toInt()),
-            isCrit = isCrit || execMult > 1.1f || isJudgment
+            isCrit = isCrit || execMult > 1.1f || isJudgment || comboHits >= 10
         )
         if (isJudgment) {
             hitstopTimer = max(hitstopTimer, 0.040f)
@@ -4415,7 +4451,7 @@ class GameSimulation(
         }
     }
 
-    private fun hurtPlayer(srcX: Float, srcZ: Float, heavy: Boolean = false) {
+    internal fun hurtPlayer(srcX: Float, srcZ: Float, heavy: Boolean = false) {
         if (invulnTimer > 0f || mode != GameMode.PLAYING) return
         if (wardenAegisActive) {
             wardenAegisActive = false
@@ -4428,6 +4464,10 @@ class GameSimulation(
         }
         shield -= 1f
         damageTakenThisStage++
+        if (comboHits > 0) {
+            comboHits = max(0, comboHits / 2)
+            comboTimer = min(comboTimer, 1.2f)
+        }
         if (activeModeType == GameModeType.TRAINING_FORGE && shield <= 0f) {
             shield = maxShield
             invulnTimer = 1.0f
@@ -4537,7 +4577,8 @@ class GameSimulation(
                 contractsCompleted = contractsCompleted,
                 gameModeType = activeModeType,
                 activeModifiers = activeModifiers.map { it.title },
-                dailyScore = if (activeModeType == GameModeType.DAILY_GAUNTLET) computeDailyScore() else 0
+                dailyScore = if (activeModeType == GameModeType.DAILY_GAUNTLET) computeDailyScore() else 0,
+                maxCombo = maxCombo
             )
             lastResult = res
             if (!resultSent) {
@@ -5138,6 +5179,14 @@ class GameSimulation(
                         ptVx[i] *= (1f - dt * 2.5f).coerceAtLeast(0f)
                         ptVz[i] *= (1f - dt * 2.5f).coerceAtLeast(0f)
                     }
+                    8 -> { // fiery rising ember cinder
+                        ptVy[i] += 1.45f * dt
+                        val convection = sin(ptLife[i] * 18f + i * 2.3f) * 2.4f * dt
+                        ptVx[i] += convection
+                        ptVz[i] += cos(ptLife[i] * 18f + i * 2.3f) * 2.4f * dt
+                        ptVx[i] *= (1f - dt * 1.1f).coerceAtLeast(0f)
+                        ptVz[i] *= (1f - dt * 1.1f).coerceAtLeast(0f)
+                    }
                     else -> ptVy[i] -= 7.8f * dt
                 }
                 val kind = ptKind[i].toInt()
@@ -5200,6 +5249,61 @@ class GameSimulation(
             ptSize[slot] = 0.10f + randFloat() * 0.15f
             ptR[slot] = r; ptG[slot] = g; ptB[slot] = b
         }
+    }
+
+    fun spawnComboEmberBurst(x: Float, y: Float, z: Float, combo: Int, multiplier: Float, isCrit: Boolean) {
+        val cap = settings.quality.maxParticles
+        val count = (if (isCrit) 6 else 4) + (combo / 4).coerceAtMost(16)
+        val speed = 3.2f + (multiplier - 1f) * 4.2f
+        val (cr, cg, cb) = when {
+            combo >= 35 -> Triple(3.0f, 1.6f, 0.45f)
+            combo >= 20 -> Triple(2.9f, 1.2f, 0.25f)
+            combo >= 10 -> Triple(2.7f, 1.35f, 0.30f)
+            combo >= 5 -> Triple(2.4f, 1.15f, 0.22f)
+            else -> Triple(1.95f, 0.85f, 0.20f)
+        }
+        for (n in 0 until count) {
+            val slot = 96 + (ptCursor % (cap - 96).coerceAtLeast(32))
+            ptCursor++
+            ptActive[slot] = true
+            ptKind[slot] = 8 // fiery rising ember cinder
+            ptX[slot] = x + (randFloat() - 0.5f) * 0.35f
+            ptY[slot] = y + (randFloat() - 0.5f) * 0.35f
+            ptZ[slot] = z + (randFloat() - 0.5f) * 0.35f
+            ptVx[slot] = (randFloat() - 0.5f) * speed * 1.6f
+            ptVy[slot] = (randFloat() * 0.75f + 0.35f) * speed
+            ptVz[slot] = (randFloat() - 0.5f) * speed * 1.6f
+            ptMaxLife[slot] = 0.45f + randFloat() * 0.55f
+            ptLife[slot] = ptMaxLife[slot]
+            ptSize[slot] = 0.08f + randFloat() * (0.12f + (multiplier - 1f) * 0.10f)
+            val jitter = 0.85f + randFloat() * 0.3f
+            ptR[slot] = cr * jitter
+            ptG[slot] = cg * jitter
+            ptB[slot] = cb * jitter
+        }
+    }
+
+    internal fun registerComboHit(hitX: Float, hitY: Float, hitZ: Float, isCrit: Boolean): Float {
+        comboHits++
+        maxCombo = max(maxCombo, comboHits)
+        comboTimer = COMBO_WINDOW_BASE
+        val mult = comboDamageMultiplier()
+        spawnComboEmberBurst(hitX, hitY, hitZ, comboHits, mult, isCrit)
+        val isMilestone = comboHits in listOf(5, 10, 20, 35, 50, 75, 100)
+        if (isMilestone && comboHits > lastComboMilestone) {
+            lastComboMilestone = comboHits
+            val title = comboTierTitle(comboHits)
+            val bonusPct = ((mult - 1f) * 100).toInt()
+            showSubtitle("KOMBO ×$comboHits · $title (+${bonusPct}% OBR!)", 1.5f)
+            audio.playGem(comboHits, stereoPan(hitX, hitZ))
+            triggerWeaponImpact(
+                hitX, hitY, hitZ,
+                strength = (0.65f + (mult - 1f) * 0.45f).coerceAtMost(1.35f),
+                r = 2.4f, g = 1.2f, b = 0.3f
+            )
+            bloodEmber = min(1f, bloodEmber + 0.08f)
+        }
+        return mult
     }
 
     internal fun spawnShadowSmokeBurst(x: Float, y: Float, z: Float, count: Int = 16) {
@@ -5899,7 +6003,7 @@ class GameSimulation(
             worldEventLabel = worldEventLabel,
             worldEventProgress = worldEventProgress,
             activeWeaponColorHex = activeWep.colorHex,
-            dmgMultEffective = effDmgMult * overdriveMult,
+            dmgMultEffective = effDmgMult * overdriveMult * comboDamageMultiplier(),
             shotsPerSecEffective = shotsPerSec,
             moveSpeedEffective = effMoveSpeed,
             critChanceEffective = effCritChance,
@@ -5908,7 +6012,7 @@ class GameSimulation(
             altCooldownSec = effAltCd,
             bellCooldownEffectiveSec = bellCooldownSec,
             magnetRangeEffective = effMagnetRange,
-            estimatedDps = estDps,
+            estimatedDps = estDps * comboDamageMultiplier(),
             nearSynergyHints = hints,
             damageNumbers = damageNumbers,
             enemyMarkers = enemyMarkers,
@@ -5951,7 +6055,11 @@ class GameSimulation(
             compactHud = settings.compactHud,
             bossRushIndex = bossRushIndex,
             bossRushTotal = BossRushCatalog.bosses.size,
-            dailyScore = computeDailyScore()
+            dailyScore = computeDailyScore(),
+            comboHits = comboHits,
+            comboMultiplier = comboDamageMultiplier(),
+            comboTimerNorm = (comboTimer / COMBO_WINDOW_BASE).coerceIn(0f, 1f),
+            maxCombo = maxCombo
         )
     }
 
@@ -6171,7 +6279,8 @@ class GameSimulation(
             difficultyTitle = settings.difficulty.title,
             contractsCompleted = contractsCompleted,
             gameModeType = GameModeType.BOSS_RUSH,
-            activeModifiers = activeModifiers.map { it.title }
+            activeModifiers = activeModifiers.map { it.title },
+            maxCombo = maxCombo
         )
         lastResult = res
         if (!resultSent) {
@@ -6224,7 +6333,8 @@ class GameSimulation(
             difficultyTitle = settings.difficulty.title,
             contractsCompleted = contractsCompleted,
             gameModeType = activeModeType,
-            activeModifiers = activeModifiers.map { it.title }
+            activeModifiers = activeModifiers.map { it.title },
+            maxCombo = maxCombo
         )
         lastResult = res
         if (!resultSent) {

@@ -2121,6 +2121,7 @@ fun ResultCardOverlay(
                     ResultStat("ELITY", "${result.elitesKilled}", EmberCopper)
                     if (isWide) {
                         ResultStat("SERIA", "×${result.maxStreak}", BellAmethystBright)
+                        ResultStat("KOMBO", "×${result.maxCombo}", EmberGold)
                         ResultStat("ID. ZRYW", "${result.perfectDashes}", ShieldCyan)
                         ResultStat("PAROW.", "${result.parries}", EmberGold)
                         ResultStat("TEMPO", "${"%.2f".format(result.maxTempo)}×", ThreatCrimson)
@@ -2133,6 +2134,7 @@ fun ResultCardOverlay(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         ResultStat("SERIA", "×${result.maxStreak}", BellAmethystBright)
+                        ResultStat("KOMBO", "×${result.maxCombo}", EmberGold)
                         ResultStat("ID. ZRYW", "${result.perfectDashes}", ShieldCyan)
                         ResultStat("PAROW.", "${result.parries}", EmberGold)
                         ResultStat("TEMPO", "${"%.2f".format(result.maxTempo)}×", ThreatCrimson)

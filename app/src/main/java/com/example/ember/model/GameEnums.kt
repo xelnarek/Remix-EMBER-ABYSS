@@ -1504,7 +1504,8 @@ data class RunResult(
     val contractsCompleted: Int = 0,
     val gameModeType: GameModeType = GameModeType.CAMPAIGN,
     val activeModifiers: List<String> = emptyList(),
-    val dailyScore: Int = 0
+    val dailyScore: Int = 0,
+    val maxCombo: Int = 0
 )
 
 enum class PsycheResolve(
@@ -1687,7 +1688,11 @@ data class HudSnapshot(
     val compactHud: Boolean = false,
     val bossRushIndex: Int = 0,
     val bossRushTotal: Int = 0,
-    val dailyScore: Int = 0
+    val dailyScore: Int = 0,
+    val comboHits: Int = 0,
+    val comboMultiplier: Float = 1.0f,
+    val comboTimerNorm: Float = 0f,
+    val maxCombo: Int = 0
 )
 
 data class BloodSplatterHud(
